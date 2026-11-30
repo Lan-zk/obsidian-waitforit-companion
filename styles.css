@@ -1,0 +1,179 @@
+/*
+ * Waitforit Companion — Surface stack & sidenote layout hooks
+ * Default Meadow CSS variables use :where(...) so Waitforit theme or user snippets always win,
+ * while also allowing standalone rendering if tested on Obsidian's Default theme.
+ */
+:where(body) {
+  --wf-horizon: 55%;
+  --wf-grass-sway: 12px;
+  --wf-grass-density: 1.35;
+  --wf-grass-height: 1.25;
+  --wf-wind-strength: 1;
+  --wf-wind-direction: 1;
+  --wf-shore-softness: 25px;
+  --wf-stream-width: 26.5%;
+  --wf-stream-origin: 66.5%;
+  --wf-stream-drift: 13.5%;
+  --wf-stream-bend: 9.5%;
+  --wf-stream-curve: 5.3;
+  --wf-stream-amplitude: 0.4%;
+  --wf-scene-opacity-far: 0.14;
+  --wf-scene-opacity-near: 0.32;
+  --wf-motion-wind-cycle: 12s;
+  --wf-veil-center-x: 50%;
+  --wf-veil-center-y: 48%;
+  --wf-veil-size-x: 72%;
+  --wf-veil-size-y: 115%;
+  --wf-veil-alpha-center: 0.985;
+  --wf-veil-alpha-mid: 0.96;
+  --wf-veil-alpha-far: 0.58;
+  --wf-veil-alpha-near: 0.16;
+  --wf-veil-alpha-end: 0;
+}
+
+:where(.theme-light) {
+  --wf-paper: #faf9f6;
+  --wf-ink: #353431;
+  --wf-veil-rgb: 250 249 246;
+}
+
+:where(.theme-dark) {
+  --wf-paper: #262523;
+  --wf-ink: rgb(238 236 231 / 0.86);
+  --wf-veil-rgb: 38 37 35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(body) {
+    --wf-motion-wind-cycle: 0ms;
+  }
+}
+
+/* Layer 0 inside .workspace: behind centered leaf Veil (Layer 1) and static paper grain (Layer 2) */
+.wf-companion-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.workspace > :not(.wf-companion-scene) {
+  position: relative;
+  z-index: 1;
+}
+
+.wf-companion-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity var(--wf-motion-theme, 900ms) var(--wf-ease, ease);
+}
+
+.theme-light .wf-companion-canvas--day {
+  opacity: 1;
+}
+
+.theme-dark .wf-companion-canvas--night {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-companion-canvas {
+    transition: none;
+  }
+}
+
+/*
+ * Open intermediate root containers so .wf-companion-scene shines through the leaf Veil flanks,
+ * while non-markdown views keep a quiet high-legibility paper scrim.
+ */
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-tabs,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-tab-container,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-leaf {
+  background-color: transparent;
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-leaf-content:not([data-type="markdown"]) {
+  background-color: rgb(var(--wf-veil-rgb) / 0.92);
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-tab-header-container {
+  background-color: rgb(var(--wf-veil-rgb) / 0.94);
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+  --wf-veil-size-x: 72%;
+  --wf-veil-alpha-far: 0.58;
+  --wf-veil-alpha-near: 0.16;
+  --wf-veil-alpha-end: 0;
+}
+
+:where(body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(
+    ellipse var(--wf-veil-size-x) var(--wf-veil-size-y) at var(--wf-veil-center-x) var(--wf-veil-center-y),
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-center)) 0%,
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-center)) 45%,
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-mid)) 54%,
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-far)) 68%,
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-near)) 82%,
+    rgb(var(--wf-veil-rgb) / var(--wf-veil-alpha-end)) 96%
+  );
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-leaf-content[data-type="markdown"] > .view-header,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-split.mod-root .workspace-leaf-content[data-type="markdown"] > .view-content,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] .markdown-reading-view,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] .markdown-preview-view,
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] .markdown-source-view {
+  position: relative;
+  z-index: 1;
+  background-color: transparent;
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .status-bar {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* Standalone Focus Mode fallback when Waitforit theme is not active */
+:where(body.wf-focus-mode) :is(.workspace-ribbon, .mod-left-split, .mod-right-split, .status-bar, .view-header) {
+  display: none;
+}
+
+:where(body.wf-focus-mode) .workspace-tab-header-container {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+:where(body.wf-focus-mode) .workspace-tab-header-container:is(:hover, :focus-within) {
+  opacity: 1;
+}
+
+body.e-ink .wf-companion-scene {
+  display: none;
+}
+
+@media print {
+  .wf-companion-scene {
+    display: none;
+  }
+}

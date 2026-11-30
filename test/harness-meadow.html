@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Waitforit Companion — Meadow WebGL2 Harness</title>
+    <link rel="stylesheet" href="../styles.css" />
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: var(--wf-paper);
+        color: var(--wf-ink);
+        font-family: Georgia, "Songti SC", serif;
+      }
+      .app-container,
+      .workspace,
+      .workspace-split.mod-root,
+      .workspace-tabs,
+      .workspace-tab-container,
+      .workspace-leaf,
+      .workspace-leaf-content {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      .view-content {
+        flex: 1;
+        padding: 72px 48px;
+      }
+      .markdown-preview-sizer {
+        max-width: 41rem;
+        margin-inline: auto;
+        line-height: 1.72;
+      }
+      h1 {
+        font-weight: 400;
+        font-size: 2rem;
+        margin: 0 0 1rem;
+      }
+      p {
+        margin: 0 0 1.1rem;
+        font-size: 1.05rem;
+      }
+    </style>
+  </head>
+  <body class="theme-light">
+    <div class="app-container">
+      <div class="workspace">
+        <div class="workspace-split mod-vertical mod-root">
+          <div class="workspace-tabs">
+            <div class="workspace-tab-container">
+              <div class="workspace-leaf">
+                <div class="workspace-leaf-content" data-type="markdown">
+                  <div class="view-content">
+                    <div class="markdown-preview-view is-readable-line-width">
+                      <div class="markdown-preview-sizer">
+                        <h1>Waitforit · Meadow Beneath the Veil</h1>
+                        <p>
+                          Centered warm paper holds the reading column in quiet focus while the procedural
+                          24fps WebGL2 grass and creek landscape breathes gently along the outer margins.
+                        </p>
+                        <p>
+                          书页中央维持宣纸般温润高对比的阅读视界，而两翼与下缘微开的纸光之外，风吹草叶与溪流波光以二十四帧的节律静静流淌。
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="../dist/meadow-standalone.js"></script>
+  </body>
+</html>

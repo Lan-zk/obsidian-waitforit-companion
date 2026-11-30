@@ -1,0 +1,10 @@
+{
+  "id": "waitforit-companion",
+  "name": "Waitforit Companion",
+  "version": "0.1.0",
+  "minAppVersion": "1.14.0",
+  "description": "Living 24fps WebGL2 meadow landscape, focus mode command, and automatic Tufte numbered sidenotes for the Waitforit theme.",
+  "author": "Lan-zk",
+  "authorUrl": "https://github.com/Lan-zk",
+  "isDesktopOnly": false
+}
