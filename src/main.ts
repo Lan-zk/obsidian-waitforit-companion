@@ -1,5 +1,6 @@
-import { Plugin } from "obsidian";
+import { MarkdownView, Plugin, type TFile } from "obsidian";
 import { MeadowEngine } from "./meadow/engine";
+import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
 import {
   DEFAULT_SETTINGS,
   WaitforitSettingTab,
@@ -33,6 +34,22 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.registerView(BOOK_READER_VIEW_TYPE, (leaf) => new BookReaderView(leaf, this));
+
+    this.addCommand({
+      id: "open-book-reader",
+      name: "Read current note as a book",
+      checkCallback: (checking: boolean) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const file = view?.file;
+        if (!file) return false;
+        if (!checking) {
+          void this.openBookReader(file);
+        }
+        return true;
+      },
+    });
+
     this.app.workspace.onLayoutReady(() => {
       this.syncMeadow();
     });
@@ -48,6 +65,20 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.meadow?.destroy();
     this.meadow = null;
     document.body.classList.remove("wf-focus-mode");
+  }
+
+  /** Opens the note in the book reader, taking over the active leaf. */
+  async openBookReader(file: TFile): Promise<void> {
+    const leaf = this.app.workspace.getLeaf(false);
+    await leaf.setViewState({ type: BOOK_READER_VIEW_TYPE, state: { file: file.path } });
+  }
+
+  /** Re-applies reader settings to any open book reader panes. */
+  syncBookReader(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(BOOK_READER_VIEW_TYPE)) {
+      const view = leaf.view;
+      if (view instanceof BookReaderView) view.refresh();
+    }
   }
 
   syncMeadow(rebuildGeometry = false): void {

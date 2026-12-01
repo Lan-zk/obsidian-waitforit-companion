@@ -8,6 +8,9 @@ export interface WaitforitCompanionSettings {
   windStrength: number;
   enableSidenotes: boolean;
   hideBottomFootnotesWhenFloated: boolean;
+  bookPageMode: "auto" | "single" | "double";
+  bookFontScale: number;
+  bookAnimate: boolean;
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
@@ -17,6 +20,9 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   windStrength: 1.0,
   enableSidenotes: true,
   hideBottomFootnotesWhenFloated: true,
+  bookPageMode: "auto",
+  bookFontScale: 1.0,
+  bookAnimate: true,
 };
 
 export class WaitforitSettingTab extends PluginSettingTab {
@@ -62,16 +68,46 @@ export class WaitforitSettingTab extends PluginSettingTab {
           },
         ],
       },
+      {
+        type: "group",
+        heading: "Book reading",
+        items: [
+          {
+            name: "Page mode",
+            desc: "Auto shows a two-page spread on wide desktop panes and a single page elsewhere.",
+            control: {
+              type: "dropdown",
+              key: "bookPageMode",
+              options: {
+                auto: "Auto",
+                single: "Always one page",
+                double: "Always two pages",
+              },
+            },
+          },
+          {
+            name: "Font scale",
+            desc: "Text size multiplier inside the book reader only.",
+            control: { type: "slider", key: "bookFontScale", min: 0.7, max: 1.6, step: 0.05 },
+          },
+          {
+            name: "Page-turn animation",
+            desc: "Animate page turns. Ignored under reduced motion.",
+            control: { type: "toggle", key: "bookAnimate" },
+          },
+        ],
+      },
     ];
   }
 
   getControlValue(key: string): unknown {
     const value = super.getControlValue(key);
-    return key === "fpsCap" ? String(value) : value;
+    return key === "fpsCap" || key === "bookPageMode" ? String(value) : value;
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     await super.setControlValue(key, key === "fpsCap" ? Number(value) : value);
     this.plugin.syncMeadow(key === "grassDensity" || key === "windStrength");
+    if (key.startsWith("book")) this.plugin.syncBookReader();
   }
 }

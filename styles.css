@@ -186,3 +186,78 @@ body.e-ink .wf-companion-scene {
     display: none;
   }
 }
+
+/*
+ * Book reader — fixed-size pages as CSS columns, flipped horizontally.
+ * Colors ride the theme's --wf-paper / --wf-ink variables (with Obsidian
+ * fallbacks) so the Waitforit theme and user snippets always win.
+ */
+:where(.wf-reader-viewport) {
+  --wf-book-font-scale: 1;
+  --wf-book-status-height: 32px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: calc(1em * var(--wf-book-font-scale));
+}
+
+:where(.wf-reader-stage) {
+  flex: 1;
+  min-height: 0;
+  margin-inline: auto;
+  position: relative;
+}
+
+:where(.wf-reader-stage.wf-two)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in oklab, currentColor 12%, transparent);
+  pointer-events: none;
+}
+
+:where(.wf-reader-title) {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-bottom: 1.5em;
+}
+
+:where(.wf-reader-title:empty) {
+  display: none;
+}
+
+:where(.wf-reader-content) {
+  height: 100%;
+  column-gap: 2.5em;
+  column-fill: auto;
+  overflow: hidden;
+  will-change: transform;
+  transition: transform 200ms ease;
+}
+
+:where(.wf-reader-viewport.wf-no-anim .wf-reader-content) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.wf-reader-content) {
+    transition: none;
+  }
+}
+
+:where(.wf-reader-status) {
+  height: var(--wf-book-status-height);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1ch;
+  font-family: var(--font-monospace-theme);
+  font-size: 0.75em;
+  color: var(--text-faint);
+  border-top: 1px solid var(--background-modifier-border);
+  user-select: none;
+}
