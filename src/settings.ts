@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
 import type WaitforitCompanionPlugin from "./main";
 
 export interface WaitforitCompanionSettings {
@@ -27,68 +27,51 @@ export class WaitforitSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        name: "Enable meadow landscape",
+        desc: "Render the living WebGL2 grass and stream landscape beneath the paper veil.",
+        control: { type: "toggle", key: "enableMeadow" },
+      },
+      {
+        name: "Frame rate cap",
+        desc: "Logical animation frame rate limit. Automatically pauses when hidden or under reduced motion.",
+        control: {
+          type: "dropdown",
+          key: "fpsCap",
+          options: {
+            "24": "24 fps (cinematic default)",
+            "12": "12 fps (battery saver)",
+          },
+        },
+      },
+      {
+        type: "group",
+        heading: "Meadow atmosphere",
+        items: [
+          {
+            name: "Grass density",
+            desc: "Relative blade density across the foreground and stream banks.",
+            control: { type: "slider", key: "grassDensity", min: 0.6, max: 2.0, step: 0.05 },
+          },
+          {
+            name: "Wind strength",
+            desc: "Gentle breeze amplitude shared between grass blades and creek ripples.",
+            control: { type: "slider", key: "windStrength", min: 0.2, max: 1.8, step: 0.1 },
+          },
+        ],
+      },
+    ];
+  }
 
-    new Setting(containerEl)
-      .setName("Enable meadow landscape")
-      .setDesc("Render the living WebGL2 grass and stream landscape beneath the paper veil.")
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.enableMeadow).onChange(async (value) => {
-          this.plugin.settings.enableMeadow = value;
-          await this.plugin.saveSettings();
-          this.plugin.syncMeadow();
-        })
-      );
+  getControlValue(key: string): unknown {
+    const value = super.getControlValue(key);
+    return key === "fpsCap" ? String(value) : value;
+  }
 
-    new Setting(containerEl)
-      .setName("Frame rate cap")
-      .setDesc("Logical animation frame rate limit. Automatically pauses when hidden or under reduced motion.")
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption("24", "24 fps (cinematic default)")
-          .addOption("12", "12 fps (battery saver)")
-          .setValue(String(this.plugin.settings.fpsCap))
-          .onChange(async (value) => {
-            this.plugin.settings.fpsCap = value === "12" ? 12 : 24;
-            await this.plugin.saveSettings();
-            this.plugin.syncMeadow();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Meadow atmosphere")
-      .setHeading();
-
-    new Setting(containerEl)
-      .setName("Grass density")
-      .setDesc("Relative blade density across the foreground and stream banks.")
-      .addSlider((slider) =>
-        slider
-          .setLimits(0.6, 2.0, 0.05)
-          .setValue(this.plugin.settings.grassDensity)
-          .setDynamicTooltip()
-          .onChange(async (value) => {
-            this.plugin.settings.grassDensity = value;
-            await this.plugin.saveSettings();
-            this.plugin.syncMeadow(true);
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Wind strength")
-      .setDesc("Gentle breeze amplitude shared between grass blades and creek ripples.")
-      .addSlider((slider) =>
-        slider
-          .setLimits(0.2, 1.8, 0.1)
-          .setValue(this.plugin.settings.windStrength)
-          .setDynamicTooltip()
-          .onChange(async (value) => {
-            this.plugin.settings.windStrength = value;
-            await this.plugin.saveSettings();
-            this.plugin.syncMeadow(true);
-          })
-      );
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    await super.setControlValue(key, key === "fpsCap" ? Number(value) : value);
+    this.plugin.syncMeadow(key === "grassDensity" || key === "windStrength");
   }
 }

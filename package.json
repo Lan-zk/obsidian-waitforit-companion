@@ -1,6 +1,6 @@
 {
   "name": "obsidian-waitforit-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Companion plugin for the Waitforit Obsidian theme: 24fps WebGL2 Meadow landscape and automatic Tufte numbered sidenotes",

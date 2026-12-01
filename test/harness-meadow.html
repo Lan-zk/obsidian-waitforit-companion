@@ -80,6 +80,26 @@
         </div>
       </div>
     </div>
+    <!-- Minimal Obsidian DOM helper shims so the standalone harness matches the app runtime -->
+    <script>
+      HTMLElement.prototype.createEl = function (tag, o) {
+        const el = document.createElement(tag);
+        if (typeof o === "string") {
+          el.className = o;
+        } else if (o) {
+          if (o.cls) el.className = Array.isArray(o.cls) ? o.cls.join(" ") : o.cls;
+          if (o.text) el.textContent = o.text;
+          if (o.attr) for (const [key, value] of Object.entries(o.attr)) el.setAttribute(key, String(value));
+        }
+        this.appendChild(el);
+        return el;
+      };
+      HTMLElement.prototype.createDiv = function (o) { return this.createEl("div", o); };
+      HTMLElement.prototype.createSpan = function (o) { return this.createEl("span", o); };
+      HTMLElement.prototype.setCssProps = function (props) {
+        for (const [key, value] of Object.entries(props)) this.style.setProperty(key, value);
+      };
+    </script>
     <script src="../dist/meadow-standalone.js"></script>
   </body>
 </html>

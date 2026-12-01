@@ -106,20 +106,21 @@ export class MeadowEngine {
   mount(): boolean {
     if (this.destroyed || this.sceneEl) return !this.failed;
 
-    const scene = document.createElement("div");
-    scene.className = "wf-companion-scene";
-    scene.setAttribute("aria-hidden", "true");
+    const scene = this.host.createDiv({
+      cls: "wf-companion-scene",
+      attr: { "aria-hidden": "true" },
+    });
 
-    const dayCanvas = document.createElement("canvas");
-    dayCanvas.className = "wf-companion-canvas wf-companion-canvas--day";
-    dayCanvas.setAttribute("data-wf-canvas", "day");
+    const dayCanvas = scene.createEl("canvas", {
+      cls: "wf-companion-canvas wf-companion-canvas--day",
+      attr: { "data-wf-canvas": "day" },
+    });
 
-    const nightCanvas = document.createElement("canvas");
-    nightCanvas.className = "wf-companion-canvas wf-companion-canvas--night";
-    nightCanvas.setAttribute("data-wf-canvas", "night");
+    const nightCanvas = scene.createEl("canvas", {
+      cls: "wf-companion-canvas wf-companion-canvas--night",
+      attr: { "data-wf-canvas": "night" },
+    });
 
-    scene.appendChild(dayCanvas);
-    scene.appendChild(nightCanvas);
     this.host.prepend(scene);
     this.sceneEl = scene;
     document.body.classList.add("wf-companion-meadow");
@@ -275,12 +276,13 @@ export class MeadowEngine {
   }
 
   private readColor(el: HTMLElement, token: string, fallback: [number, number, number, number]): [number, number, number, number] {
-    const probe = document.createElement("span");
-    probe.style.position = "absolute";
-    probe.style.left = "-9999px";
-    probe.style.top = "-9999px";
-    probe.style.color = `var(${token})`;
-    el.appendChild(probe);
+    const probe = el.createSpan();
+    probe.setCssProps({
+      position: "absolute",
+      left: "-9999px",
+      top: "-9999px",
+      color: `var(${token})`,
+    });
     const raw = window.getComputedStyle(probe).color;
     probe.remove();
 
@@ -308,14 +310,16 @@ export class MeadowEngine {
   }
 
   private readPalette(kind: ModeKind): MeadowPalette {
-    const scope = document.createElement("div");
-    scope.className = kind === "night" ? "theme-dark" : "theme-light";
-    scope.style.position = "fixed";
-    scope.style.left = "-9999px";
-    scope.style.top = "-9999px";
-    scope.style.visibility = "hidden";
-    scope.style.pointerEvents = "none";
-    document.body.appendChild(scope);
+    const scope = document.body.createDiv({
+      cls: kind === "night" ? "theme-dark" : "theme-light",
+    });
+    scope.setCssProps({
+      position: "fixed",
+      left: "-9999px",
+      top: "-9999px",
+      visibility: "hidden",
+      "pointer-events": "none",
+    });
 
     const styles = window.getComputedStyle(scope);
     const bodyStyles = window.getComputedStyle(document.body);
