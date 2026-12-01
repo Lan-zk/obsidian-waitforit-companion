@@ -49,6 +49,15 @@
   }
 }
 
+/* Off-screen scopes used to resolve theme palette variables without affecting layout */
+.wf-companion-offscreen {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Layer 0 inside .workspace: behind centered leaf Veil (Layer 1) and static paper grain (Layer 2) */
 .wf-companion-scene {
   position: absolute;

@@ -276,13 +276,8 @@ export class MeadowEngine {
   }
 
   private readColor(el: HTMLElement, token: string, fallback: [number, number, number, number]): [number, number, number, number] {
-    const probe = el.createSpan();
-    probe.setCssProps({
-      position: "absolute",
-      left: "-9999px",
-      top: "-9999px",
-      color: `var(${token})`,
-    });
+    const probe = el.createSpan({ cls: "wf-companion-offscreen" });
+    probe.setCssProps({ color: `var(${token})` });
     const raw = window.getComputedStyle(probe).color;
     probe.remove();
 
@@ -311,14 +306,7 @@ export class MeadowEngine {
 
   private readPalette(kind: ModeKind): MeadowPalette {
     const scope = document.body.createDiv({
-      cls: kind === "night" ? "theme-dark" : "theme-light",
-    });
-    scope.setCssProps({
-      position: "fixed",
-      left: "-9999px",
-      top: "-9999px",
-      visibility: "hidden",
-      "pointer-events": "none",
+      cls: [kind === "night" ? "theme-dark" : "theme-light", "wf-companion-offscreen"],
     });
 
     const styles = window.getComputedStyle(scope);
