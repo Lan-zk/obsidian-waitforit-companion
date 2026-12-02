@@ -1,4 +1,4 @@
-import { getLanguage, MarkdownView, Plugin, TFile } from "obsidian";
+import { getLanguage, MarkdownView, Platform, Plugin, TFile } from "obsidian";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import type { TextAnchor } from "./reader/anchors";
@@ -461,6 +461,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       fpsCap: this.settings.fpsCap,
       grassDensity: this.settings.grassDensity,
       windStrength: this.settings.windStrength,
+      mobile: Platform.isMobile,
     };
 
     if (this.meadow) {

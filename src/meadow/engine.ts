@@ -58,6 +58,7 @@ export interface MeadowOptions {
   fpsCap: 24 | 12;
   grassDensity: number;
   windStrength: number;
+  mobile?: boolean;
 }
 
 export class MeadowEngine {
@@ -549,7 +550,7 @@ export class MeadowEngine {
   private sizeResources(target: RenderTarget, geom: MeadowGeometry): void {
     const { gl } = target;
     const maxSamples = (gl.getParameter(gl.MAX_SAMPLES) as number) || 0;
-    const samples = Math.min(4, maxSamples);
+    const samples = Math.min(this.options.mobile ? 2 : 4, maxSamples);
     target.samples = samples >= 2 ? samples : 0;
 
     target.staticTexture = this.createTexture(gl, geom.width, geom.height, gl.NEAREST);
@@ -781,7 +782,10 @@ export class MeadowEngine {
     if (!this.prepare() || !this.geom) return;
     const current = this.activeKind();
     for (const target of this.targets) {
-      if (!bothModes && target.kind !== current && !target.dirtyStatic) {
+      if ((this.options.mobile || !bothModes) && target.kind !== current && !target.dirtyStatic) {
+        continue;
+      }
+      if (this.options.mobile && target.kind !== current) {
         continue;
       }
       if (target.dirtyStatic) {
@@ -815,9 +819,13 @@ export class MeadowEngine {
     }
   }
 
+  private effectiveFps(): number {
+    return this.options.mobile ? Math.min(this.options.fpsCap, 12) : this.options.fpsCap;
+  }
+
   private scheduleNextFrame(): void {
     if (this.timerId !== null || this.frameId !== null || this.isPaused()) return;
-    const interval = Math.round(1000 / this.options.fpsCap);
+    const interval = Math.round(1000 / this.effectiveFps());
     this.timerId = window.setTimeout(() => {
       this.timerId = null;
       if (!this.isPaused()) {
@@ -832,7 +840,7 @@ export class MeadowEngine {
       this.freezeMotion();
       return;
     }
-    const elapsed = this.lastTime === null ? 1000 / this.options.fpsCap : now - this.lastTime;
+    const elapsed = this.lastTime === null ? 1000 / this.effectiveFps() : now - this.lastTime;
     const step = Math.min(Math.max(elapsed, 0), 100);
     if (this.cycleMs > 0) {
       this.phase += (step * Math.PI * 2) / this.cycleMs;

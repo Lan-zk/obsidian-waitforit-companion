@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2
+
+- Fixed Book Reader mobile layout: added `.mobile-navbar` / `.is-floating-nav` bottom clearance, preserved mobile floating `.view-header` positioning, added a mobile/narrow status-bar TOC button, and hid the non-applicable 1P/2P layout toggle on narrow screens.
+- Fixed narrow-screen TOC modal pin button hiding the entire TOC (`setPinned` guard + CSS hide on `< 50rem` / mobile).
+- Fixed `.wf-anno-collapse-tab[hidden]` CSS specificity so the "Annotate" tab hides properly when the toolbar or search bar is open, and prevented outside-popover touch taps from accidentally turning Book Reader pages.
+- Added live interactive diagonal corner-curl tracking on touch swipes (`curl` mode) and smooth non-replaying swipe completion (`cover` mode), plus mobile debounced Pen Mode selection evaluation.
+- Improved iOS WKWebView ergonomics: `16px` mobile input/textarea font size (preventing auto-zoom), `visualViewport` keyboard offset (`--wf-kb-offset`) for bottom note sheets, larger mobile annotation buttons/swatches and footnote hit areas, and widened phone Veil protection.
+- Fixed Meadow overriding user CJK/Latin prose font presets (`styles.css`), and added mobile low-power Meadow mode (`12fps` cap, `2x` MSAA, active-mode-only rendering).
+
 ## 0.3.1
 
 - Upgrade left-edge ink-rail Table of Contents across **both Markdown views and Book Reader View** with ChatGPT-style Dock proximity waves (compositor-only `scaleX` + `opacity`, disabled in `body.e-ink` and `prefers-reduced-motion`).

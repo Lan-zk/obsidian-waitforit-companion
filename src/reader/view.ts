@@ -119,6 +119,9 @@ interface TouchDragState {
   decided: boolean;
   horizontal: boolean;
   target: EventTarget | null;
+  curlActive?: boolean;
+  curlDirection?: -1 | 1;
+  curlTargetPage?: number;
 }
 
 interface TouchPinchState {
@@ -182,6 +185,8 @@ export class BookReaderView extends ItemView {
   private layoutToggleBtn: HTMLButtonElement | null = null;
   private layoutToggleIcon: HTMLSpanElement | null = null;
   private layoutToggleText: HTMLSpanElement | null = null;
+  private tocBtn: HTMLButtonElement | null = null;
+  private canSpread = true;
 
   private tocRail: BookTocRail | null = null;
   private tocPreviewCache = new Map<number, TocPreviewData>();
@@ -236,6 +241,8 @@ export class BookReaderView extends ItemView {
   private lastWheelPacket = 0;
   private lastWheelDelta = 0;
   private lastTouchAt = 0;
+  private lastOverlayDismissAt = 0;
+  private hadOverlayOnTouchStart = false;
   private pointerDownPos: { x: number; y: number } | null = null;
   private hadSelectionOnPointerDown = false;
   private pointerCurlDrag: {
@@ -418,6 +425,14 @@ export class BookReaderView extends ItemView {
     this.statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
 
     const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
+    const tocBtn = rightGroup.createEl("button", {
+      cls: "wf-reader-layout-btn wf-reader-toc-btn clickable-icon",
+      attr: { type: "button", "aria-label": t("reader.openToc") },
+    });
+    const tocBtnIcon = tocBtn.createSpan({ cls: "wf-reader-layout-icon" });
+    setIcon(tocBtnIcon, "list");
+    tocBtn.createSpan({ cls: "wf-reader-layout-text", text: t("action.toc") });
+
     const layoutBtn = rightGroup.createEl("button", {
       cls: "wf-reader-layout-btn clickable-icon",
       attr: { type: "button", "aria-label": t("action.switchToSingle") },
@@ -427,6 +442,7 @@ export class BookReaderView extends ItemView {
     this.viewport = viewport;
     this.stage = stage;
     this.content = content;
+    this.tocBtn = tocBtn;
     this.layoutToggleBtn = layoutBtn;
     this.layoutToggleIcon = layoutIcon;
     this.layoutToggleText = layoutText;
@@ -488,6 +504,8 @@ export class BookReaderView extends ItemView {
         if (this.content) clearSearchHighlights(this.content);
       },
       (refocus) => {
+        this.viewport?.classList.remove("wf-search-open");
+        this.lastOverlayDismissAt = Date.now();
         if (refocus) this.viewport?.focus();
       },
       () => this.globalProgress()
@@ -504,6 +522,10 @@ export class BookReaderView extends ItemView {
     this.registerDomEvent(this.nextBtn, "click", (evt) => {
       evt.stopPropagation();
       void this.goNext();
+    });
+    this.registerDomEvent(tocBtn, "click", (evt) => {
+      evt.stopPropagation();
+      this.toggleToc();
     });
     this.registerDomEvent(layoutBtn, "click", (evt) => {
       evt.stopPropagation();
@@ -613,6 +635,8 @@ export class BookReaderView extends ItemView {
       this.annotationSession?.hideTransient();
     } else if (!this.annotationSession?.isPenMode()) {
       this.annotationSession?.scheduleSelectionEvaluation(false);
+    } else if (Platform.isMobile) {
+      this.annotationSession?.scheduleMobilePenEvaluation();
     }
   };
 
@@ -643,7 +667,7 @@ export class BookReaderView extends ItemView {
     this.clearTurningTimer();
     this.activeTurnAnim?.cancel();
     this.pointerCurlDrag = null;
-    this.viewport?.classList.remove("wf-curl-dragging");
+    this.viewport?.classList.remove("wf-curl-dragging", "wf-search-open");
     this.pageTurn?.destroy();
     this.pageTurn = null;
     this.pendingChapterSnapshot = null;
@@ -768,6 +792,7 @@ export class BookReaderView extends ItemView {
 
   /** Switches between single-page book and two-page spread while keeping the current anchor. */
   togglePageMode(): void {
+    if (!this.canSpread) return;
     const currentlySpread = Boolean(this.stage?.classList.contains("wf-two"));
     this.plugin.settings.bookPageMode = currentlySpread ? "single" : "double";
     void this.plugin.saveSettings();
@@ -816,6 +841,7 @@ export class BookReaderView extends ItemView {
     if (!this.searchOverlay || !this.split) return;
     this.tocRail?.close(false);
     this.footnotePopover?.close(false);
+    this.viewport?.classList.add("wf-search-open");
     this.searchOverlay.open();
   }
 
@@ -1265,6 +1291,12 @@ export class BookReaderView extends ItemView {
     if (mode === "double") columns = 2;
     else if (mode === "auto" && Platform.isDesktop && viewportWidth >= 860) columns = 2;
 
+    const canSpread = (available - gap) / 2 >= 260;
+    this.canSpread = canSpread;
+    if (this.layoutToggleBtn) {
+      this.layoutToggleBtn.hidden = !canSpread;
+    }
+
     let pageWidth = (available - gap * (columns - 1)) / columns;
     if (columns === 2 && pageWidth < 260) {
       columns = 1;
@@ -1514,7 +1546,8 @@ export class BookReaderView extends ItemView {
     instant = false,
     direction = 0,
     previousPage = this.page,
-    preserveInteractiveTurn = false
+    preserveInteractiveTurn = false,
+    skipOverlay = false
   ): void {
     if (!this.content || this.pageStride <= 0) return;
     this.activeTurnAnim?.cancel();
@@ -1527,6 +1560,7 @@ export class BookReaderView extends ItemView {
     const animated = !preserveInteractiveTurn && this.shouldAnimateTurn(instant);
     const style = this.plugin.settings.bookPageStyle;
     const usePageTurn =
+      !skipOverlay &&
       (style === "curl" || style === "cover") &&
       animated &&
       direction !== 0 &&
@@ -1617,7 +1651,7 @@ export class BookReaderView extends ItemView {
     this.tocRail?.setActiveIndex(this.currentTocIndex());
   }
 
-  private goTo(page: number, instant = false): void {
+  private goTo(page: number, instant = false, skipOverlay = false): void {
     const target = Math.max(0, Math.min(page, this.totalPages - 1));
     if (target !== this.page) {
       const previousPage = this.page;
@@ -1630,7 +1664,7 @@ export class BookReaderView extends ItemView {
       this.pendingEndPage = false;
       this.pendingPageRatio = null;
       this.page = target;
-      this.applyTransform(instant, direction, previousPage);
+      this.applyTransform(instant, direction, previousPage, false, skipOverlay);
       this.updateStatus();
       this.persistCurrentReadingPosition();
       this.schedulePrefetch();
@@ -1855,18 +1889,20 @@ export class BookReaderView extends ItemView {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    if (this.annotationSession?.contains(event.target)) {
+      return;
+    }
+    if (this.annotationSession?.isNotePopoverOpen()) {
+      this.lastOverlayDismissAt = Date.now();
+      this.annotationSession.notePopover.close();
+      if (event.pointerType === "touch") return;
+    }
     if (event.pointerType === "touch") return;
     this.pointerDownPos = { x: event.clientX, y: event.clientY };
     const sel = this.containerEl.win.getSelection();
     this.hadSelectionOnPointerDown = Boolean(
       sel && !sel.isCollapsed && sel.toString().trim().length > 0
     );
-    if (this.annotationSession?.contains(event.target)) {
-      return;
-    }
-    if (this.annotationSession?.isNotePopoverOpen()) {
-      this.annotationSession.notePopover.close();
-    }
     if (
       event.button !== 0 ||
       this.hadSelectionOnPointerDown ||
@@ -1961,7 +1997,7 @@ export class BookReaderView extends ItemView {
     const drag = this.pointerCurlDrag;
     if (!drag || event.pointerId !== drag.pointerId) return;
     this.pointerCurlDrag = null;
-    this.viewport?.classList.remove("wf-curl-dragging");
+    this.viewport?.classList.remove("wf-curl-dragging", "wf-search-open");
     try {
       if (this.viewport?.hasPointerCapture(event.pointerId)) {
         this.viewport.releasePointerCapture(event.pointerId);
@@ -1997,7 +2033,7 @@ export class BookReaderView extends ItemView {
     const drag = this.pointerCurlDrag;
     if (!drag) return;
     this.pointerCurlDrag = null;
-    this.viewport?.classList.remove("wf-curl-dragging");
+    this.viewport?.classList.remove("wf-curl-dragging", "wf-search-open");
     if (drag.active) {
       this.pageTurn?.finishInteractiveCurl(false);
     }
@@ -2088,13 +2124,25 @@ export class BookReaderView extends ItemView {
       this.applyVisualSettings();
     }
     if (this.touchDrag) {
+      const wasCurl = Boolean(this.touchDrag.curlActive);
       this.touchDrag = null;
       this.content?.classList.remove("is-dragging");
-      this.applyTransform(true);
+      this.viewport?.classList.remove("wf-curl-dragging");
+      if (wasCurl) {
+        this.pageTurn?.finishInteractiveCurl(false);
+      } else {
+        this.applyTransform(true);
+      }
     }
   }
 
   private onTouchStart(event: TouchEvent): void {
+    this.hadOverlayOnTouchStart = Boolean(
+      this.annotationSession?.isNotePopoverOpen() ||
+        this.footnotePopover?.isOpen() ||
+        this.tocRail?.isOpen() ||
+        this.searchOverlay?.isOpen()
+    );
     if (event.touches.length === 2) {
       this.cancelTouches();
       this.touchPinch = {
@@ -2173,12 +2221,58 @@ export class BookReaderView extends ItemView {
       }
       drag.decided = true;
       drag.horizontal = true;
-      this.content.classList.add("is-dragging");
+
+      const direction: -1 | 1 = dx < 0 ? 1 : -1;
+      const targetPage = this.page + direction;
+      if (
+        this.plugin.settings.bookPageStyle === "curl" &&
+        this.shouldAnimateTurn(false) &&
+        this.stage &&
+        this.pageTurn &&
+        this.stageWidth > 0 &&
+        targetPage >= 0 &&
+        targetPage < this.totalPages
+      ) {
+        const rect = this.stage.getBoundingClientRect();
+        drag.curlActive = true;
+        drag.curlDirection = direction;
+        drag.curlTargetPage = targetPage;
+        this.viewport?.classList.add("wf-curl-dragging");
+        this.footnotePopover?.close(false);
+        this.pageTurn.beginInteractiveCurl({
+          stage: this.stage,
+          sourceContent: this.content,
+          oldPage: this.page,
+          newPage: targetPage,
+          direction,
+          isSpread: this.isSpread,
+          stageWidth: this.stageWidth,
+          pageWidth: this.pageWidth,
+          pageHeight: this.pageHeight,
+          pageStride: this.pageStride,
+          singlePad: this.singlePad,
+          corner: drag.y0 - rect.top < rect.height * 0.5 ? "top" : "bottom",
+          pointerSheetPos: {
+            x: touch.clientX - rect.left,
+            y: touch.clientY - rect.top,
+          },
+        });
+      } else {
+        this.content.classList.add("is-dragging");
+      }
     }
 
     if (drag.horizontal) {
       event.stopPropagation();
       event.preventDefault();
+      if (drag.curlActive && this.stage && this.pageTurn) {
+        const rect = this.stage.getBoundingClientRect();
+        this.pageTurn.updateInteractiveCurl({
+          x: touch.clientX - rect.left,
+          y: touch.clientY - rect.top,
+        });
+        return;
+      }
       const atStart = this.chapterIndex === 0 && this.page === 0;
       const atEnd =
         Boolean(this.split) &&
@@ -2207,14 +2301,18 @@ export class BookReaderView extends ItemView {
     }
 
     const drag = this.touchDrag;
+    const hadOverlay = this.hadOverlayOnTouchStart;
+    this.hadOverlayOnTouchStart = false;
     if (!drag) return;
     this.touchDrag = null;
     this.content?.classList.remove("is-dragging");
+    this.viewport?.classList.remove("wf-curl-dragging");
     this.lastTouchAt = Date.now();
 
     const touch = event.changedTouches[0];
     if (!touch) {
-      this.applyTransform(false);
+      if (drag.curlActive) this.pageTurn?.finishInteractiveCurl(false);
+      else this.applyTransform(false);
       return;
     }
     const dx = touch.clientX - drag.x0;
@@ -2222,10 +2320,31 @@ export class BookReaderView extends ItemView {
     const dt = Math.max(1, Date.now() - drag.t0);
     const velocity = Math.abs(dx) / dt;
 
+    if (drag.curlActive && this.pageTurn) {
+      const commit =
+        Math.abs(dx) > Math.abs(dy) * 1.25 &&
+        (Math.abs(dx) >= SWIPE_DISTANCE_PX ||
+          (Math.abs(dx) >= FLICK_DISTANCE_PX && velocity >= FLICK_VELOCITY_PX_MS));
+      if (commit && typeof drag.curlTargetPage === "number") {
+        this.page = drag.curlTargetPage;
+        this.readingAnchor = null;
+        this.applyTransform(true, 0, drag.curlTargetPage, true);
+        this.updateStatus();
+        this.persistCurrentReadingPosition();
+        this.schedulePrefetch();
+        this.app.workspace.requestSaveLayout();
+        this.pageTurn.finishInteractiveCurl(true);
+      } else {
+        this.pageTurn.finishInteractiveCurl(false);
+      }
+      return;
+    }
+
     if (!drag.horizontal && Math.abs(dx) < DRAG_CLAIM_PX && Math.abs(dy) < DRAG_CLAIM_PX && dt < 300) {
       this.applyTransform(true);
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (this.tocRail?.isOpen() && !this.tocRail.contains(target)) {
+        this.lastOverlayDismissAt = Date.now();
         this.tocRail.close(false);
         return;
       }
@@ -2235,7 +2354,11 @@ export class BookReaderView extends ItemView {
         return;
       }
       if (this.footnotePopover?.isOpen() && !this.footnotePopover.contains(target)) {
+        this.lastOverlayDismissAt = Date.now();
         this.footnotePopover.close(false);
+        return;
+      }
+      if (hadOverlay || Date.now() - this.lastOverlayDismissAt < 350) {
         return;
       }
       const sel = this.containerEl.win.getSelection();
@@ -2262,6 +2385,14 @@ export class BookReaderView extends ItemView {
       (Math.abs(dx) >= SWIPE_DISTANCE_PX ||
         (Math.abs(dx) >= FLICK_DISTANCE_PX && velocity >= FLICK_VELOCITY_PX_MS))
     ) {
+      if (dx < 0 && this.page < this.totalPages - 1) {
+        this.goTo(this.page + 1, false, true);
+        return;
+      }
+      if (dx > 0 && this.page > 0) {
+        this.goTo(this.page - 1, false, true);
+        return;
+      }
       const turn = dx < 0 ? this.goNext() : this.goPrevious();
       void turn.then((moved) => {
         if (!moved) this.applyTransform(false);

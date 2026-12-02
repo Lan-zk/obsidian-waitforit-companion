@@ -701,6 +701,7 @@ export interface NotePopoverOpenOptions {
 export class AnnotationNotePopover {
   private rootEl: HTMLDivElement | null = null;
   private onCloseCb: (() => void) | null = null;
+  private vvCleanup: (() => void) | null = null;
 
   constructor(private readonly hostEl: HTMLElement) {}
 
@@ -820,6 +821,22 @@ export class AnnotationNotePopover {
     this.positionNear(opts.anchorRect);
 
     const win = this.hostEl.ownerDocument.defaultView ?? window;
+    if (Platform.isMobile && win.visualViewport) {
+      const vv = win.visualViewport;
+      const syncKeyboardOffset = () => {
+        if (this.rootEl !== pop) return;
+        const kb = Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop));
+        pop.setCssProps({ "--wf-kb-offset": `${kb}px` });
+      };
+      vv.addEventListener("resize", syncKeyboardOffset);
+      vv.addEventListener("scroll", syncKeyboardOffset);
+      syncKeyboardOffset();
+      this.vvCleanup = () => {
+        vv.removeEventListener("resize", syncKeyboardOffset);
+        vv.removeEventListener("scroll", syncKeyboardOffset);
+      };
+    }
+
     win.requestAnimationFrame(() => {
       if (this.rootEl !== pop) return;
       input.focus();
@@ -856,6 +873,8 @@ export class AnnotationNotePopover {
 
   close(): void {
     if (!this.rootEl) return;
+    this.vvCleanup?.();
+    this.vvCleanup = null;
     const cb = this.onCloseCb;
     this.onCloseCb = null;
     this.rootEl.remove();

@@ -4,7 +4,7 @@
  * footnote note popovers, and right-click context menus in both BookReaderView
  * and Obsidian's built-in Markdown Reading View (`mode === "preview"`).
  */
-import { MarkdownView, Notice, TFile, type EventRef } from "obsidian";
+import { MarkdownView, Notice, Platform, TFile, type EventRef } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import {
@@ -190,6 +190,15 @@ export class AnnotationSession {
       this.selectionTimer = null;
       this.evaluateCurrentSelection(fromPointerOrKey);
     }, delay);
+  }
+
+  scheduleMobilePenEvaluation(): void {
+    if (!this.isEnabled() || !this.isPenMode()) return;
+    this.clearSelectionTimer();
+    this.selectionTimer = this.win.setTimeout(() => {
+      this.selectionTimer = null;
+      this.evaluateCurrentSelection(true);
+    }, 320);
   }
 
   evaluateCurrentSelection(triggerPenAction: boolean): void {
@@ -611,6 +620,8 @@ export class ReadingAnnotationController {
         session.hideTransient();
       } else if (!session.isPenMode()) {
         session.scheduleSelectionEvaluation(false);
+      } else if (Platform.isMobile) {
+        session.scheduleMobilePenEvaluation();
       }
     };
 

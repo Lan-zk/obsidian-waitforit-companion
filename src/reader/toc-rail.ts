@@ -487,6 +487,9 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   }
 
   setPinned(pinned: boolean): void {
+    if (pinned && this.boundsEl.clientWidth > 0 && this.boundsEl.clientWidth < 800) {
+      return;
+    }
     this.pinned = pinned;
     this.fullOpen = pinned || this.modalOpen;
     if (pinned) {
