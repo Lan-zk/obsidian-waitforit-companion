@@ -82,7 +82,7 @@ body.wf-custom-prose-font {
   overflow: hidden;
 }
 
-.workspace > :not(.wf-companion-scene) {
+.workspace > :not(.wf-companion-scene, .workspace-drawer, .workspace-drawer-backdrop, .mobile-navbar) {
   position: relative;
   z-index: 1;
 }
@@ -190,6 +190,10 @@ body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-t
   position: relative;
   z-index: 1;
   background-color: transparent;
+}
+
+body.is-mobile.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace-leaf-content:is([data-type="markdown"], [data-type="waitforit-book-reader"]) > .view-header {
+  z-index: var(--layer-cover, 5);
 }
 
 body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .status-bar {
@@ -1226,6 +1230,12 @@ body.wf-scroll-fade:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="
   -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
   mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
   transition: opacity 160ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+body.is-mobile.wf-scroll-fade:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] > .view-content::before,
+body.is-mobile.wf-scroll-fade:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] > .view-content::after {
+  right: 0;
+  height: 36px;
 }
 
 body.wf-scroll-fade:not(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="markdown"] > .view-content::before {

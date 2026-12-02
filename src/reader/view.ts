@@ -67,7 +67,7 @@ const DRAG_CLAIM_PX = 10;
 const SWIPE_DISTANCE_PX = 48;
 const FLICK_DISTANCE_PX = 20;
 const FLICK_VELOCITY_PX_MS = 0.35;
-const OS_EDGE_GUARD_PX = 16;
+const OS_EDGE_GUARD_PX = 28;
 
 interface ReaderViewState {
   file?: string | null;
@@ -122,6 +122,7 @@ interface TouchDragState {
   curlActive?: boolean;
   curlDirection?: -1 | 1;
   curlTargetPage?: number;
+  stageRect?: DOMRect;
 }
 
 interface TouchPinchState {
@@ -255,6 +256,7 @@ export class BookReaderView extends ItemView {
     active: boolean;
   } | null = null;
   private suppressNextClick = false;
+  private touchOwnsGesture = false;
   private touchDrag: TouchDragState | null = null;
   private touchPinch: TouchPinchState | null = null;
 
@@ -537,16 +539,37 @@ export class BookReaderView extends ItemView {
       if (stage.scrollTop !== 0) stage.scrollTop = 0;
     });
     this.registerDomEvent(viewport, "wheel", (event: WheelEvent) => this.onWheel(event), { passive: true });
-    this.registerDomEvent(viewport, "pointerdown", (event: PointerEvent) => this.onPointerDown(event));
-    this.registerDomEvent(viewport, "pointermove", (event: PointerEvent) => this.onPointerMove(event));
+    this.registerDomEvent(viewport, "pointerdown", (event: PointerEvent) => {
+      if (Platform.isMobile && event.pointerType === "touch") {
+        const winWidth = this.containerEl.win.innerWidth;
+        if (this.touchOwnsGesture || Math.min(event.clientX, winWidth - event.clientX) >= OS_EDGE_GUARD_PX) {
+          event.stopPropagation();
+        }
+      }
+      this.onPointerDown(event);
+    });
+    this.registerDomEvent(viewport, "pointermove", (event: PointerEvent) => {
+      if (Platform.isMobile && event.pointerType === "touch" && this.touchOwnsGesture) {
+        event.stopPropagation();
+      }
+      this.onPointerMove(event);
+    });
     this.registerDomEvent(viewport, "pointerup", (event: PointerEvent) => {
+      if (Platform.isMobile && event.pointerType === "touch" && this.touchOwnsGesture) {
+        event.stopPropagation();
+      }
       const wasCurl = Boolean(this.pointerCurlDrag?.active);
       this.onPointerUp(event);
       if (!wasCurl && !this.annotationSession?.contains(event.target)) {
         this.annotationSession?.scheduleSelectionEvaluation(true);
       }
     });
-    this.registerDomEvent(viewport, "pointercancel", () => this.cancelPointerCurl());
+    this.registerDomEvent(viewport, "pointercancel", (event: PointerEvent) => {
+      if (Platform.isMobile && event.pointerType === "touch" && this.touchOwnsGesture) {
+        event.stopPropagation();
+      }
+      this.cancelPointerCurl();
+    });
     this.registerDomEvent(viewport, "contextmenu", (event: MouseEvent) => {
       if (this.annotationSession?.handleContextMenu(event)) return;
     });
@@ -583,6 +606,57 @@ export class BookReaderView extends ItemView {
       capture: true,
       passive: true,
     });
+
+    // Bubble-phase isolation on mobile: stop mid-screen touches from bubbling to Obsidian's drawer swipe listener
+    this.registerDomEvent(
+      viewport,
+      "touchstart",
+      (event: TouchEvent) => {
+        if (!Platform.isMobile || event.touches.length === 0) {
+          this.touchOwnsGesture = false;
+          return;
+        }
+        const touch = event.touches[0];
+        const winWidth = this.containerEl.win.innerWidth;
+        if (Math.min(touch.clientX, winWidth - touch.clientX) >= OS_EDGE_GUARD_PX) {
+          this.touchOwnsGesture = true;
+          event.stopPropagation();
+        } else {
+          this.touchOwnsGesture = false;
+        }
+      },
+      { capture: false, passive: true }
+    );
+    this.registerDomEvent(
+      viewport,
+      "touchmove",
+      (event: TouchEvent) => {
+        if (this.touchOwnsGesture) event.stopPropagation();
+      },
+      { capture: false, passive: true }
+    );
+    this.registerDomEvent(
+      viewport,
+      "touchend",
+      (event: TouchEvent) => {
+        if (this.touchOwnsGesture) {
+          event.stopPropagation();
+          if (event.touches.length === 0) this.touchOwnsGesture = false;
+        }
+      },
+      { capture: false, passive: true }
+    );
+    this.registerDomEvent(
+      viewport,
+      "touchcancel",
+      (event: TouchEvent) => {
+        if (this.touchOwnsGesture) {
+          event.stopPropagation();
+          if (event.touches.length === 0) this.touchOwnsGesture = false;
+        }
+      },
+      { capture: false, passive: true }
+    );
 
     this.registerEvent(
       this.app.workspace.on("css-change", () => {
@@ -2237,6 +2311,7 @@ export class BookReaderView extends ItemView {
         drag.curlActive = true;
         drag.curlDirection = direction;
         drag.curlTargetPage = targetPage;
+        drag.stageRect = rect;
         this.viewport?.classList.add("wf-curl-dragging");
         this.footnotePopover?.close(false);
         this.pageTurn.beginInteractiveCurl({
@@ -2266,7 +2341,7 @@ export class BookReaderView extends ItemView {
       event.stopPropagation();
       event.preventDefault();
       if (drag.curlActive && this.stage && this.pageTurn) {
-        const rect = this.stage.getBoundingClientRect();
+        const rect = drag.stageRect ?? this.stage.getBoundingClientRect();
         this.pageTurn.updateInteractiveCurl({
           x: touch.clientX - rect.left,
           y: touch.clientY - rect.top,

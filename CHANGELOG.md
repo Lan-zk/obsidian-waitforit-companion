@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+- Excluded `.workspace-drawer`, `.workspace-drawer-backdrop`, and `.mobile-navbar` from `.workspace > :not(...)` `position: relative; z-index: 1` so mobile sidebars stay `position: fixed` overlays without crushing the active note or dimming drawer text.
+- Isolated mid-screen touch and pointer gestures inside `BookReaderView` on mobile (`OS_EDGE_GUARD_PX = 28`) so horizontal page-turn swipes do not trigger Obsidian's left/right drawer slide-out, and cached `stageRect` during touch curl dragging.
+- Aligned mobile Reading View scroll-edge fades (`right: 0; height: 36px;`) and added standalone mobile `.view-header` `z-index` guard.
+
 ## 0.3.2
 
 - Fixed Book Reader mobile layout: added `.mobile-navbar` / `.is-floating-nav` bottom clearance, preserved mobile floating `.view-header` positioning, added a mobile/narrow status-bar TOC button, and hid the non-applicable 1P/2P layout toggle on narrow screens.
