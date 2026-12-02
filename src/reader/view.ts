@@ -37,6 +37,8 @@ import {
 } from "./footnotes";
 import { BookTocRail, FootnotePopover, SearchOverlay } from "./overlays";
 import { AnnotationSession } from "./reading-annotations";
+import { extractSectionExcerpt } from "./toc-ui";
+import type { TocPreviewData } from "./toc-rail";
 import {
   clearSearchHighlights,
   findRangeInContent,
@@ -182,6 +184,7 @@ export class BookReaderView extends ItemView {
   private layoutToggleText: HTMLSpanElement | null = null;
 
   private tocRail: BookTocRail | null = null;
+  private tocPreviewCache = new Map<number, TocPreviewData>();
   private footnotePopover: FootnotePopover | null = null;
   private searchOverlay: SearchOverlay | null = null;
   private annotationSession: AnnotationSession | null = null;
@@ -434,7 +437,8 @@ export class BookReaderView extends ItemView {
       (entry) => this.goToTocEntry(entry),
       (refocus) => {
         if (refocus) this.viewport?.focus();
-      }
+      },
+      (entry, index) => this.getTocPreview(entry, index)
     );
 
     this.footnotePopover = new FootnotePopover(
@@ -689,6 +693,7 @@ export class BookReaderView extends ItemView {
     const { body, lineOffset } = extractFrontmatter(raw);
     this.bodyLineOffset = lineOffset;
     this.bodyLines = body.split("\n");
+    this.tocPreviewCache.clear();
     this.footnotes = prepareFootnotes(body);
 
     const targets = adaptiveChapterTargets(this.plugin.getLayoutRate(), Platform.isMobile);
@@ -775,6 +780,26 @@ export class BookReaderView extends ItemView {
     this.footnotePopover?.close(false);
     this.searchOverlay?.close(false);
     this.tocRail.toggleModal();
+  }
+
+  private getTocPreview(entry: TocEntry, index: number): TocPreviewData {
+    const cached = this.tocPreviewCache.get(index);
+    if (cached) return cached;
+
+    const title = entry.text.trim() || t("reader.tocUntitled");
+    const extracted = extractSectionExcerpt(
+      (n) => (n >= 0 && n < this.bodyLines.length ? this.bodyLines[n] : undefined),
+      this.bodyLines.length,
+      entry.line,
+      { headingLevel: entry.level }
+    );
+    const preview: TocPreviewData = {
+      title,
+      excerpt: extracted.text,
+      isMuted: extracted.isMuted,
+    };
+    this.tocPreviewCache.set(index, preview);
+    return preview;
   }
 
   /** Toggles the inline top-right search bar. */

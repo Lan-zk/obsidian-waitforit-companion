@@ -2,19 +2,16 @@
  * Plan A Left-Edge Ink Rail Table of Contents for Markdown views.
  *
  * Stays visually silent along the left paper margin (clear of centered prose and
- * right-side Tufte marginalia), expands into Waitforit's shared editorial TOC card
- * on hover or pin, and tracks/jumps smoothly in both Reading View and Live Preview.
+ * right-side Tufte marginalia), uses Dock-style proximity waves + a clamped
+ * section-excerpt hover preview, expands into Waitforit's full editorial TOC
+ * card on demand, and tracks/jumps smoothly in both Reading View and Live Preview.
  */
-import { MarkdownView, setIcon, type EventRef } from "obsidian";
+import { MarkdownView, type EventRef } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import { cleanHeadingLabel } from "./chapters";
-import {
-  findActiveHeadingIndex,
-  normalizeTocRows,
-  renderTocList,
-  updateTocActiveState,
-} from "./toc-ui";
+import { TocRailWidget, type TocPreviewData } from "./toc-rail";
+import { extractSectionExcerpt, findActiveHeadingIndex } from "./toc-ui";
 
 export interface MarkdownHeadingItem {
   text: string;
@@ -36,35 +33,46 @@ interface CmEditorLike {
 
 interface AttachedMdToc {
   view: MarkdownView;
-  host: HTMLDivElement;
-  rail: HTMLDivElement;
-  card: HTMLDivElement;
-  listEl: HTMLDivElement;
-  pinBtn: HTMLButtonElement;
-  closeBtn: HTMLButtonElement;
-  ticks: HTMLButtonElement[];
-  itemButtons: HTMLButtonElement[];
+  widget: TocRailWidget<MarkdownHeadingItem>;
   headings: MarkdownHeadingItem[];
   signature: string;
   activeIndex: number;
-  selectedIndex: number;
-  openTimer: number | null;
-  closeTimer: number | null;
+  previewCache: Map<number, TocPreviewData>;
   scrollRaf: number | null;
   jumpLockUntil: number;
   cleanupFns: Array<() => void>;
 }
-
-const HOVER_OPEN_DELAY_MS = 75;
-const HOVER_CLOSE_DELAY_MS = 210;
 
 function normalizeHeading(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 function prefersInstantScroll(win: Window): boolean {
-  if (document.body.classList.contains("e-ink")) return true;
+  if (win.document.body.classList.contains("e-ink")) return true;
   return Boolean(win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+}
+
+/** Reads at most `windowLines` starting at `startLine` from raw text without splitting the whole file. */
+function sliceLinesWindow(raw: string, startLine: number, windowLines: number): string[] {
+  let pos = 0;
+  let line = 0;
+  while (line < startLine && pos < raw.length) {
+    const nl = raw.indexOf("\n", pos);
+    if (nl === -1) return [];
+    pos = nl + 1;
+    line++;
+  }
+  const out: string[] = [];
+  while (out.length < windowLines && pos <= raw.length) {
+    const nl = raw.indexOf("\n", pos);
+    if (nl === -1) {
+      out.push(raw.slice(pos));
+      break;
+    }
+    out.push(raw.slice(pos, nl));
+    pos = nl + 1;
+  }
+  return out;
 }
 
 export class MarkdownTocController {
@@ -82,7 +90,7 @@ export class MarkdownTocController {
       this.plugin.app.metadataCache.on("changed", (file) => {
         for (const [view, entry] of this.attached) {
           if (view.file === file) {
-            this.refreshView(view, entry.host.classList.contains("is-modal-open"));
+            this.refreshView(view, entry.widget.isModalOpen());
           }
         }
         this.scheduleRefreshAll();
@@ -94,7 +102,7 @@ export class MarkdownTocController {
   syncEnabled(): void {
     if (!this.plugin.settings.enableMarkdownToc) {
       for (const [view, entry] of Array.from(this.attached.entries())) {
-        if (!entry.host.classList.contains("is-modal-open")) {
+        if (!entry.widget.isModalOpen()) {
           this.detachView(view);
         }
       }
@@ -105,13 +113,13 @@ export class MarkdownTocController {
 
   refreshLocale(): void {
     for (const [view, entry] of Array.from(this.attached.entries())) {
-      const keepOpen = entry.host.classList.contains("is-modal-open");
-      const keepPinned = entry.host.classList.contains("is-pinned");
+      const keepModal = entry.widget.isModalOpen();
+      const keepPinned = entry.widget.isPinned();
       this.detachView(view);
-      this.refreshView(view, keepOpen);
+      this.refreshView(view, keepModal);
       const next = this.attached.get(view);
       if (next && keepPinned) {
-        this.setPinned(next, true);
+        next.widget.setPinned(true);
       }
     }
   }
@@ -121,7 +129,7 @@ export class MarkdownTocController {
     if (!view || !view.file) return false;
 
     const existing = this.attached.get(view);
-    if (existing && (existing.host.classList.contains("is-modal-open") || existing.host.classList.contains("is-pinned"))) {
+    if (existing && (existing.widget.isModalOpen() || existing.widget.isPinned())) {
       this.closeCard(existing);
       return true;
     }
@@ -129,11 +137,8 @@ export class MarkdownTocController {
     this.refreshView(view, true);
     const entry = this.attached.get(view);
     if (!entry) return false;
-    entry.host.classList.add("is-modal-open", "is-open");
     this.syncActiveHeading(entry);
-    entry.selectedIndex = Math.max(0, entry.activeIndex);
-    this.syncSelectedItem(entry);
-    entry.itemButtons[entry.selectedIndex]?.focus();
+    entry.widget.openModal();
     return true;
   }
 
@@ -152,7 +157,7 @@ export class MarkdownTocController {
       if (!(view instanceof MarkdownView)) continue;
       activeViews.add(view);
       const existing = this.attached.get(view);
-      const modalOpen = existing?.host.classList.contains("is-modal-open") ?? false;
+      const modalOpen = existing?.widget.isModalOpen() ?? false;
       if (this.plugin.settings.enableMarkdownToc || modalOpen) {
         this.refreshView(view, modalOpen);
       }
@@ -195,7 +200,7 @@ export class MarkdownTocController {
 
     const sig = `${view.file.path}:${headings.map((h) => `${h.level}:${h.line}:${h.text}`).join("|")}`;
     let entry = this.attached.get(view);
-    if (entry && !entry.host.isConnected) {
+    if (entry && !entry.widget.hostEl.isConnected) {
       this.detachView(view);
       entry = undefined;
     }
@@ -207,106 +212,48 @@ export class MarkdownTocController {
     if (entry.signature !== sig) {
       entry.signature = sig;
       entry.headings = headings;
-      this.rebuildRailAndCard(entry);
+      entry.previewCache.clear();
+      entry.activeIndex = this.computeActiveHeadingIndex(entry);
+      entry.widget.setEntries(headings, entry.activeIndex);
+    } else {
+      this.syncActiveHeading(entry);
     }
-    this.syncActiveHeading(entry);
   }
 
   private createEntry(view: MarkdownView): AttachedMdToc {
     const win = view.containerEl.win;
     const doc = win.document;
-    const host = view.contentEl.createDiv({ cls: "wf-md-toc-host" });
-    const rail = host.createDiv({
-      cls: "wf-md-toc-rail",
-      attr: { role: "navigation", "aria-label": t("reader.tocRailLabel") },
+
+    let entry!: AttachedMdToc;
+    const widget = new TocRailWidget<MarkdownHeadingItem>({
+      parentEl: view.contentEl,
+      boundsEl: view.contentEl,
+      cardClass: "wf-toc-card",
+      listClass: "wf-reader-toc-list",
+      onSelect: (_heading, index) => {
+        this.jumpToHeading(entry, index);
+        if (entry.widget.isModalOpen()) {
+          this.closeCard(entry);
+        }
+      },
+      getPreview: (heading, index) => this.getSectionPreview(entry, heading, index),
+      onClose: () => {
+        if (!this.plugin.settings.enableMarkdownToc) {
+          this.detachView(view);
+        }
+      },
     });
 
-    const card = host.createDiv({
-      cls: "wf-md-toc-card wf-toc-card",
-      attr: { role: "dialog", "aria-label": t("reader.tocTitle") },
-    });
-    const head = card.createDiv({ cls: "wf-toc-card-head" });
-    head.createSpan({ cls: "wf-toc-card-title", text: t("reader.tocTitle") });
-
-    const headActions = head.createDiv({ cls: "wf-md-toc-head-actions" });
-    const pinBtn = headActions.createEl("button", {
-      cls: "wf-md-toc-pin clickable-icon",
-      attr: { type: "button", "aria-label": t("reader.tocPin"), "aria-pressed": "false" },
-    });
-    setIcon(pinBtn, "pin");
-
-    const closeBtn = headActions.createEl("button", {
-      cls: "wf-reader-overlay-close clickable-icon",
-      text: "×",
-      attr: { type: "button", "aria-label": t("reader.tocClose") },
-    });
-
-    const listEl = card.createDiv({
-      cls: "wf-reader-toc-list wf-toc-list",
-      attr: { role: "listbox" },
-    });
-
-    const entry: AttachedMdToc = {
+    entry = {
       view,
-      host,
-      rail,
-      card,
-      listEl,
-      pinBtn,
-      closeBtn,
-      ticks: [],
-      itemButtons: [],
+      widget,
       headings: [],
       signature: "",
       activeIndex: -1,
-      selectedIndex: 0,
-      openTimer: null,
-      closeTimer: null,
+      previewCache: new Map(),
       scrollRaf: null,
       jumpLockUntil: 0,
       cleanupFns: [],
-    };
-
-    const clearHoverTimers = () => {
-      if (entry.openTimer !== null) {
-        win.clearTimeout(entry.openTimer);
-        entry.openTimer = null;
-      }
-      if (entry.closeTimer !== null) {
-        win.clearTimeout(entry.closeTimer);
-        entry.closeTimer = null;
-      }
-    };
-
-    const onMouseEnter = () => {
-      clearHoverTimers();
-      if (host.classList.contains("is-open")) return;
-      entry.openTimer = win.setTimeout(() => {
-        entry.openTimer = null;
-        this.syncActiveHeading(entry);
-        host.classList.add("is-open");
-        this.scrollActiveIntoCard(entry);
-      }, HOVER_OPEN_DELAY_MS);
-    };
-
-    const onMouseLeave = () => {
-      clearHoverTimers();
-      if (host.classList.contains("is-pinned") || host.classList.contains("is-modal-open")) return;
-      entry.closeTimer = win.setTimeout(() => {
-        entry.closeTimer = null;
-        host.classList.remove("is-open");
-      }, HOVER_CLOSE_DELAY_MS);
-    };
-
-    const onPinClick = (evt: MouseEvent) => {
-      evt.stopPropagation();
-      const nextPinned = !host.classList.contains("is-pinned");
-      this.setPinned(entry, nextPinned);
-    };
-
-    const onCloseClick = (evt: MouseEvent) => {
-      evt.stopPropagation();
-      this.closeCard(entry);
     };
 
     const onScrollCapture = (evt: Event) => {
@@ -322,61 +269,35 @@ export class MarkdownTocController {
     };
 
     const onCardKeyDown = (evt: KeyboardEvent) => {
-      if (!host.classList.contains("is-open")) return;
-      if (evt.key === "Escape") {
-        evt.preventDefault();
-        evt.stopPropagation();
-        this.closeCard(entry);
-        return;
-      }
-      if (entry.itemButtons.length === 0) return;
-      if (evt.key === "ArrowDown" || evt.key === "ArrowUp") {
-        evt.preventDefault();
-        const delta = evt.key === "ArrowDown" ? 1 : -1;
-        entry.selectedIndex =
-          (entry.selectedIndex + delta + entry.itemButtons.length) % entry.itemButtons.length;
-        this.syncSelectedItem(entry);
-      } else if (evt.key === "Enter") {
-        evt.preventDefault();
-        entry.itemButtons[entry.selectedIndex]?.click();
-      }
+      if (!widget.isExpanded()) return;
+      widget.handleKey(evt);
     };
 
     const onDocPointerDown = (evt: PointerEvent) => {
-      if (!host.classList.contains("is-modal-open")) return;
-      const target = evt.target instanceof Node ? evt.target : null;
-      if (target && host.contains(target)) return;
+      if (!widget.isModalOpen()) return;
+      if (widget.contains(evt.target)) return;
       this.closeCard(entry);
     };
 
     const onDocKeyDown = (evt: KeyboardEvent) => {
       if (evt.key !== "Escape") return;
-      if (host.classList.contains("is-modal-open") || host.classList.contains("is-pinned")) {
+      if (widget.isModalOpen() || widget.isPinned()) {
         evt.preventDefault();
         this.closeCard(entry);
       }
     };
 
-    host.addEventListener("mouseenter", onMouseEnter);
-    host.addEventListener("mouseleave", onMouseLeave);
-    pinBtn.addEventListener("click", onPinClick);
-    closeBtn.addEventListener("click", onCloseClick);
-    card.addEventListener("keydown", onCardKeyDown);
+    widget.cardEl.addEventListener("keydown", onCardKeyDown);
     view.contentEl.addEventListener("scroll", onScrollCapture, { capture: true, passive: true });
     doc.addEventListener("pointerdown", onDocPointerDown, true);
     doc.addEventListener("keydown", onDocKeyDown, true);
 
     entry.cleanupFns.push(() => {
-      clearHoverTimers();
       if (entry.scrollRaf !== null) {
         win.cancelAnimationFrame(entry.scrollRaf);
         entry.scrollRaf = null;
       }
-      host.removeEventListener("mouseenter", onMouseEnter);
-      host.removeEventListener("mouseleave", onMouseLeave);
-      pinBtn.removeEventListener("click", onPinClick);
-      closeBtn.removeEventListener("click", onCloseClick);
-      card.removeEventListener("keydown", onCardKeyDown);
+      widget.cardEl.removeEventListener("keydown", onCardKeyDown);
       view.contentEl.removeEventListener("scroll", onScrollCapture, { capture: true });
       doc.removeEventListener("pointerdown", onDocPointerDown, true);
       doc.removeEventListener("keydown", onDocKeyDown, true);
@@ -385,76 +306,72 @@ export class MarkdownTocController {
     return entry;
   }
 
-  private setPinned(entry: AttachedMdToc, pinned: boolean): void {
-    entry.host.classList.toggle("is-pinned", pinned);
-    entry.host.classList.toggle("is-open", pinned || entry.host.classList.contains("is-modal-open"));
-    entry.pinBtn.classList.toggle("is-active", pinned);
-    entry.pinBtn.setAttribute("aria-pressed", pinned ? "true" : "false");
-    entry.pinBtn.setAttribute("aria-label", pinned ? t("reader.tocUnpin") : t("reader.tocPin"));
-    if (pinned) this.scrollActiveIntoCard(entry);
+  private getSectionPreview(
+    entry: AttachedMdToc,
+    heading: MarkdownHeadingItem,
+    index: number
+  ): TocPreviewData {
+    const cached = entry.previewCache.get(index);
+    if (cached) return cached;
+
+    const title = heading.text.trim() || t("reader.tocUntitled");
+    const { view } = entry;
+    const editor = view.editor;
+    let result: TocPreviewData | null = null;
+
+    if (editor && editor.lineCount() > heading.line) {
+      const lineCount = editor.lineCount();
+      const extracted = extractSectionExcerpt(
+        (n) => (n >= 0 && n < lineCount ? editor.getLine(n) : undefined),
+        lineCount,
+        heading.line,
+        { headingLevel: heading.level }
+      );
+      result = { title, excerpt: extracted.text, isMuted: extracted.isMuted };
+    } else if (typeof view.data === "string" && view.data.length > 0) {
+      const windowLines = sliceLinesWindow(view.data, heading.line, 20);
+      const extracted = extractSectionExcerpt(
+        (n) => windowLines[n - heading.line],
+        heading.line + windowLines.length,
+        heading.line,
+        { headingLevel: heading.level }
+      );
+      result = { title, excerpt: extracted.text, isMuted: extracted.isMuted };
+    } else {
+      const el = this.resolvePreviewHeadingEl(view, index, heading);
+      if (el) {
+        const chunks: string[] = [];
+        let cursor = el.nextElementSibling;
+        while (cursor && chunks.length < 3) {
+          if (/^H[1-6]$/.test(cursor.tagName)) break;
+          const txt = (cursor.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (txt) chunks.push(txt);
+          cursor = cursor.nextElementSibling;
+        }
+        const joined = chunks.join(" ").trim();
+        result = joined
+          ? {
+              title,
+              excerpt: joined.length > 150 ? `${joined.slice(0, 149).trimEnd()}…` : joined,
+              isMuted: false,
+            }
+          : { title, excerpt: t("reader.tocEmptySection"), isMuted: true };
+      }
+    }
+
+    const finalResult = result ?? {
+      title,
+      excerpt: t("reader.tocEmptySection"),
+      isMuted: true,
+    };
+    entry.previewCache.set(index, finalResult);
+    return finalResult;
   }
 
   private closeCard(entry: AttachedMdToc): void {
-    entry.host.classList.remove("is-modal-open", "is-open");
-    this.setPinned(entry, false);
+    entry.widget.close(false, true);
     if (!this.plugin.settings.enableMarkdownToc) {
       this.detachView(entry.view);
-    }
-  }
-
-  private rebuildRailAndCard(entry: AttachedMdToc): void {
-    entry.rail.empty();
-    entry.ticks = [];
-    const normalized = normalizeTocRows(entry.headings);
-    entry.rail.classList.toggle("is-dense", normalized.length > 22);
-
-    for (const row of normalized) {
-      const tick = entry.rail.createEl("button", {
-        cls: "wf-md-toc-tick",
-        attr: {
-          type: "button",
-          "data-depth": String(row.depth),
-          "aria-label": row.label,
-        },
-      });
-      tick.addEventListener("click", (evt) => {
-        evt.stopPropagation();
-        this.jumpToHeading(entry, row.index);
-      });
-      entry.ticks.push(tick);
-    }
-
-    entry.itemButtons = renderTocList(
-      entry.listEl,
-      entry.headings,
-      entry.activeIndex,
-      (_item, index) => {
-        this.jumpToHeading(entry, index);
-        if (entry.host.classList.contains("is-modal-open")) {
-          this.closeCard(entry);
-        }
-      },
-      { selectedIndex: entry.activeIndex >= 0 ? entry.activeIndex : 0 }
-    );
-  }
-
-  private syncSelectedItem(entry: AttachedMdToc): void {
-    for (let i = 0; i < entry.itemButtons.length; i++) {
-      const active = i === entry.selectedIndex;
-      entry.itemButtons[i].classList.toggle("is-selected", active);
-      entry.itemButtons[i].setAttribute("aria-selected", active ? "true" : "false");
-    }
-    const target = entry.itemButtons[entry.selectedIndex];
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "nearest" });
-    }
-  }
-
-  private scrollActiveIntoCard(entry: AttachedMdToc): void {
-    const idx = entry.activeIndex >= 0 ? entry.activeIndex : 0;
-    const target = entry.itemButtons[idx];
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -522,7 +439,6 @@ export class MarkdownTocController {
       }
     }
 
-    // Live Preview / Source mode
     const scroller = view.contentEl.querySelector<HTMLElement>(
       ".markdown-source-view .cm-scroller"
     );
@@ -551,10 +467,7 @@ export class MarkdownTocController {
     const nextIdx = this.computeActiveHeadingIndex(entry);
     if (nextIdx === entry.activeIndex) return;
     entry.activeIndex = nextIdx;
-    for (let i = 0; i < entry.ticks.length; i++) {
-      entry.ticks[i].classList.toggle("is-active", i === nextIdx);
-    }
-    updateTocActiveState(entry.itemButtons, nextIdx);
+    entry.widget.setActiveIndex(nextIdx);
   }
 
   private jumpToHeading(entry: AttachedMdToc, index: number): void {
@@ -564,7 +477,7 @@ export class MarkdownTocController {
     const { view } = entry;
     const win = view.containerEl.win;
     const behavior: ScrollBehavior = prefersInstantScroll(win) ? "auto" : "smooth";
-    entry.jumpLockUntil = Date.now() + (behavior === "smooth" ? 420 : 120);
+    entry.jumpLockUntil = Date.now() + (behavior === "smooth" ? 680 : 120);
 
     if (view.getMode() === "preview") {
       const scroller = view.contentEl.querySelector<HTMLElement>(
@@ -603,12 +516,7 @@ export class MarkdownTocController {
     }
 
     entry.activeIndex = index;
-    entry.selectedIndex = index;
-    for (let i = 0; i < entry.ticks.length; i++) {
-      entry.ticks[i].classList.toggle("is-active", i === index);
-    }
-    updateTocActiveState(entry.itemButtons, index);
-    this.syncSelectedItem(entry);
+    entry.widget.setActiveIndex(index);
   }
 
   private detachView(view: MarkdownView): void {
@@ -616,7 +524,7 @@ export class MarkdownTocController {
     if (!entry) return;
     this.attached.delete(view);
     for (const fn of entry.cleanupFns) fn();
-    entry.host.remove();
+    entry.widget.destroy();
   }
 
   destroy(): void {

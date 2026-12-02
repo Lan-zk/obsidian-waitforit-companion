@@ -1,7 +1,7 @@
 {
   "id": "waitforit-companion",
   "name": "Waitforit Companion",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minAppVersion": "1.14.0",
   "description": "Book-mode reader with realistic page curl, left-edge outline rail, bilingual Latin/CJK typography, Tufte sidenotes, focus mode, and 24fps WebGL2 meadow.",
   "author": "Lan-zk",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Upgrade left-edge ink-rail Table of Contents across **both Markdown views and Book Reader View** with ChatGPT-style Dock proximity waves (compositor-only `scaleX` + `opacity`, disabled in `body.e-ink` and `prefers-reduced-motion`).
+- Add clamped section-excerpt hover preview card (`.wf-md-toc-preview`) tracking the hovered tick vertically with a 2–3 line excerpt and quick "Show full table of contents" toggle into the full editorial directory card.
+- Add ultra-long Markdown safeguards: 64-bucket hierarchical tick downsampling (`buildRailTicks`), bounded 18-line lazy excerpt extraction (`extractSectionExcerpt`), `content-visibility: auto` on full directory rows, and progress brightness states (`is-past` / `is-active` / `is-hovered`).
+
 ## 0.3.0
 
 - Enable text selection & copying in Book Reader View (single-page and double-page).

@@ -7,318 +7,73 @@ import { Component, MarkdownRenderer, setIcon, type App } from "obsidian";
 import { t } from "../i18n";
 import type { TocEntry } from "./chapters";
 import type { SearchHit } from "./search";
-import { normalizeTocRows, renderTocList, updateTocActiveState } from "./toc-ui";
-
-const HOVER_OPEN_DELAY_MS = 75;
-const HOVER_CLOSE_DELAY_MS = 210;
+import { TocRailWidget, type TocPreviewData } from "./toc-rail";
 
 export class BookTocRail {
-  private readonly hostEl: HTMLDivElement;
-  private readonly railEl: HTMLDivElement;
-  private readonly backdropEl: HTMLDivElement;
-  private readonly cardEl: HTMLDivElement;
-  private readonly pinBtn: HTMLButtonElement;
-  private readonly closeBtn: HTMLButtonElement;
-  private readonly listEl: HTMLDivElement;
-
-  private entries: readonly TocEntry[] = [];
-  private tickEls: HTMLButtonElement[] = [];
-  private itemEls: HTMLButtonElement[] = [];
-  private activeIndex = -1;
-  private selectedIndex = 0;
-  private hoverOpen = false;
-  private pinned = false;
-  private modalOpen = false;
-  private openTimer: number | null = null;
-  private closeTimer: number | null = null;
+  private readonly widget: TocRailWidget<TocEntry>;
 
   constructor(
-    private readonly viewport: HTMLElement,
-    private readonly onSelect: (entry: TocEntry) => void,
-    private readonly onClose?: (refocus: boolean) => void
+    viewport: HTMLElement,
+    onSelect: (entry: TocEntry) => void,
+    onClose?: (refocus: boolean) => void,
+    getPreview?: (entry: TocEntry, index: number) => TocPreviewData
   ) {
-    this.hostEl = this.viewport.createDiv({
-      cls: "wf-md-toc-host wf-reader-toc-host",
-      attr: { hidden: "true" },
+    this.widget = new TocRailWidget<TocEntry>({
+      parentEl: viewport,
+      boundsEl: viewport,
+      hostClass: "wf-reader-toc-host",
+      cardClass: "wf-reader-toc",
+      initiallyHidden: true,
+      onSelect: (entry) => onSelect(entry),
+      getPreview:
+        getPreview ??
+        ((entry) => ({
+          title: entry.text.trim() || t("reader.tocUntitled"),
+          excerpt: t("reader.tocEmptySection"),
+          isMuted: true,
+        })),
+      onClose,
     });
-
-    this.railEl = this.hostEl.createDiv({
-      cls: "wf-md-toc-rail",
-      attr: { role: "navigation", "aria-label": t("reader.tocRailLabel") },
-    });
-
-    this.backdropEl = this.hostEl.createDiv({ cls: "wf-md-toc-backdrop" });
-    this.cardEl = this.hostEl.createDiv({
-      cls: "wf-md-toc-card wf-reader-toc",
-      attr: { role: "dialog", "aria-label": t("reader.tocTitle") },
-    });
-
-    const head = this.cardEl.createDiv({ cls: "wf-toc-card-head" });
-    head.createSpan({ cls: "wf-toc-card-title", text: t("reader.tocTitle") });
-    const actions = head.createDiv({ cls: "wf-md-toc-head-actions" });
-
-    this.pinBtn = actions.createEl("button", {
-      cls: "wf-md-toc-pin clickable-icon",
-      attr: {
-        type: "button",
-        "aria-pressed": "false",
-        "aria-label": t("reader.tocPin"),
-      },
-    });
-    setIcon(this.pinBtn, "pin");
-
-    this.closeBtn = actions.createEl("button", {
-      cls: "wf-reader-overlay-close clickable-icon",
-      text: "×",
-      attr: { type: "button", "aria-label": t("reader.tocClose") },
-    });
-
-    this.listEl = this.cardEl.createDiv({
-      cls: "wf-toc-list",
-      attr: { role: "listbox" },
-    });
-
-    this.bindEvents();
-  }
-
-  private get win(): Window {
-    return this.viewport.ownerDocument.defaultView ?? window;
-  }
-
-  private bindEvents(): void {
-    const scheduleOpen = () => {
-      this.clearTimers();
-      if (this.pinned || this.modalOpen || this.hoverOpen) return;
-      this.openTimer = this.win.setTimeout(() => {
-        this.openTimer = null;
-        this.hoverOpen = true;
-        this.syncClasses();
-        this.scrollActiveIntoView();
-      }, HOVER_OPEN_DELAY_MS);
-    };
-
-    const scheduleClose = () => {
-      this.clearTimers();
-      if (this.pinned || this.modalOpen || !this.hoverOpen) return;
-      this.closeTimer = this.win.setTimeout(() => {
-        this.closeTimer = null;
-        this.hoverOpen = false;
-        this.syncClasses();
-      }, HOVER_CLOSE_DELAY_MS);
-    };
-
-    this.railEl.addEventListener("pointerenter", (evt) => {
-      if (evt.pointerType === "touch") return;
-      scheduleOpen();
-    });
-    this.railEl.addEventListener("pointerleave", scheduleClose);
-    this.cardEl.addEventListener("pointerenter", () => this.clearTimers());
-    this.cardEl.addEventListener("pointerleave", scheduleClose);
-
-    this.railEl.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      if (this.entries.length === 0) return;
-      if (!this.hoverOpen && !this.pinned && !this.modalOpen) {
-        this.clearTimers();
-        this.hoverOpen = true;
-        this.syncClasses();
-        this.scrollActiveIntoView();
-      }
-    });
-
-    this.backdropEl.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      this.close(true, false);
-    });
-
-    this.pinBtn.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      this.pinned = !this.pinned;
-      if (!this.pinned) {
-        this.hoverOpen = false;
-      }
-      this.modalOpen = false;
-      this.syncClasses();
-    });
-
-    this.closeBtn.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      this.close(true, true);
-    });
-  }
-
-  private clearTimers(): void {
-    if (this.openTimer !== null) {
-      this.win.clearTimeout(this.openTimer);
-      this.openTimer = null;
-    }
-    if (this.closeTimer !== null) {
-      this.win.clearTimeout(this.closeTimer);
-      this.closeTimer = null;
-    }
-  }
-
-  private syncClasses(): void {
-    this.hostEl.hidden = this.entries.length === 0 && !this.modalOpen;
-    this.hostEl.classList.toggle("is-open", this.hoverOpen);
-    this.hostEl.classList.toggle("is-pinned", this.pinned);
-    this.hostEl.classList.toggle("is-modal-open", this.modalOpen);
-    this.pinBtn.classList.toggle("is-active", this.pinned);
-    this.pinBtn.setAttribute("aria-pressed", this.pinned ? "true" : "false");
-    this.pinBtn.setAttribute("aria-label", t(this.pinned ? "reader.tocUnpin" : "reader.tocPin"));
-  }
-
-  private scrollActiveIntoView(): void {
-    const idx = this.activeIndex >= 0 ? this.activeIndex : this.selectedIndex;
-    const targetEl = this.itemEls[idx];
-    if (targetEl && typeof targetEl.scrollIntoView === "function") {
-      targetEl.scrollIntoView({ block: "nearest" });
-    }
   }
 
   setEntries(entries: readonly TocEntry[], activeIndex: number): void {
-    this.entries = entries;
-    this.activeIndex = activeIndex;
-    this.selectedIndex = activeIndex >= 0 && activeIndex < entries.length ? activeIndex : 0;
-
-    this.railEl.replaceChildren();
-    this.tickEls = [];
-    const rows = normalizeTocRows(entries, t("reader.tocUntitled"));
-    this.railEl.classList.toggle("is-dense", rows.length > 26);
-
-    for (let i = 0; i < rows.length; i += 1) {
-      const row = rows[i];
-      const tick = this.railEl.createEl("button", {
-        cls: `wf-md-toc-tick${i === activeIndex ? " is-active" : ""}`,
-        attr: {
-          type: "button",
-          "data-depth": String(Math.min(4, Math.max(0, row.depth))),
-          "aria-label": row.label,
-          title: row.label,
-        },
-      });
-      tick.addEventListener("click", (evt) => {
-        evt.stopPropagation();
-        if (!this.pinned) this.close(false);
-        this.onSelect(row.entry);
-      });
-      this.tickEls.push(tick);
-    }
-
-    this.itemEls = renderTocList(
-      this.listEl,
-      entries,
-      activeIndex,
-      (entry) => {
-        if (!this.pinned) this.close(false);
-        this.onSelect(entry);
-      },
-      { selectedIndex: this.selectedIndex }
-    );
-
-    this.syncClasses();
+    this.widget.setEntries(entries, activeIndex);
   }
 
   setActiveIndex(activeIndex: number): void {
-    this.activeIndex = activeIndex;
-    if (activeIndex >= 0 && activeIndex < this.itemEls.length) {
-      this.selectedIndex = activeIndex;
-    }
-    updateTocActiveState(this.itemEls, activeIndex);
-    for (let i = 0; i < this.tickEls.length; i += 1) {
-      this.tickEls[i].classList.toggle("is-active", i === activeIndex);
-    }
-    if (this.isExpanded()) {
-      this.scrollActiveIntoView();
-    }
+    this.widget.setActiveIndex(activeIndex);
   }
 
   isOpen(): boolean {
-    return this.modalOpen || this.hoverOpen;
+    return this.widget.isOpen();
   }
 
   isModalOpen(): boolean {
-    return this.modalOpen;
+    return this.widget.isModalOpen();
   }
 
   isExpanded(): boolean {
-    return this.modalOpen || this.hoverOpen || this.pinned;
+    return this.widget.isExpanded();
   }
 
   contains(target: EventTarget | null): boolean {
-    return target instanceof Node && this.hostEl.contains(target);
+    return this.widget.contains(target);
   }
 
   toggleModal(): void {
-    if (this.modalOpen) {
-      this.close(true, false);
-      return;
-    }
-    this.clearTimers();
-    this.hoverOpen = false;
-    this.modalOpen = true;
-    this.syncClasses();
-    this.scrollActiveIntoView();
-    this.itemEls[this.selectedIndex]?.focus();
+    this.widget.toggleModal();
   }
 
   close(refocus = false, unpin = false): boolean {
-    this.clearTimers();
-    const wasVisible = this.modalOpen || this.hoverOpen || (unpin && this.pinned);
-    if (!wasVisible) return false;
-    this.modalOpen = false;
-    this.hoverOpen = false;
-    if (unpin) this.pinned = false;
-    this.syncClasses();
-    this.onClose?.(refocus);
-    return true;
+    return this.widget.close(refocus, unpin);
   }
 
   handleKey(event: KeyboardEvent): boolean {
-    const activeDoc = this.viewport.ownerDocument;
-    const focusInside = this.contains(activeDoc.activeElement);
-    if (!this.modalOpen && !this.hoverOpen && !focusInside) return false;
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      this.close(true, focusInside && this.pinned);
-      return true;
-    }
-    if (!this.modalOpen && !focusInside) return false;
-    if (this.itemEls.length === 0) return false;
-
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const delta = event.key === "ArrowDown" ? 1 : -1;
-      const next = (this.selectedIndex + delta + this.itemEls.length) % this.itemEls.length;
-      this.setSelected(next);
-      return true;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      this.itemEls[this.selectedIndex]?.click();
-      return true;
-    }
-    return false;
-  }
-
-  private setSelected(index: number): void {
-    this.itemEls[this.selectedIndex]?.classList.remove("is-selected");
-    this.itemEls[this.selectedIndex]?.setAttribute("aria-selected", "false");
-    this.selectedIndex = index;
-    const current = this.itemEls[index];
-    if (current) {
-      current.classList.add("is-selected");
-      current.setAttribute("aria-selected", "true");
-      if (typeof current.scrollIntoView === "function") {
-        current.scrollIntoView({ block: "nearest" });
-      }
-    }
+    return this.widget.handleKey(event);
   }
 
   destroy(): void {
-    this.clearTimers();
-    this.hostEl.remove();
+    this.widget.destroy();
   }
 }
 
