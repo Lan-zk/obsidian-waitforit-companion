@@ -1,32 +1,106 @@
+<div align="center">
+
 # Waitforit Companion
 
-Companion plugin for the [Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) Obsidian theme.
+**Companion Obsidian plugin for the [Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) theme — bringing a paginated Book Reader, wave ink-rail outline, PDF-style reading annotations, automatic Tufte sidenotes, bilingual typography presets, and a 24 fps WebGL2 Meadow.**
 
-- **Living meadow** — a 24 fps WebGL2 grass-and-creek landscape drawn beneath the centered paper veil. Only the active light or dark canvas is animated. It pauses when the window is hidden, under `prefers-reduced-motion`, or in e-ink mode.
-- **Scroll edge fade** — toggleable top and bottom veil fades on scrollable Markdown panes (`Toggle scroll edge fade`), reusing `--wf-veil-rgb` and disabling automatically in e-ink, no-veil, or print mode.
-- **Book reader** — command `Toggle book reader for current note`, file menu, or header button (`Read as a book`) lays out notes as column-paginated single-page or two-page spreads (`1P` / `2P` toggle), with selectable physical page-turn animations (`Realistic page curl` with corner drag or `Paper cover slide`), left-edge ink-rail TOC synced with reading progress, top-right cross-chapter search (`Mod+F`), inline footnote popovers, text-anchor position restore, per-file reading progress persistence, continuous internal-link history, background chapter prefetch, and touch pinch-zoom + swipe gestures.
-- **Markdown outline rail** — quiet left-edge heading tick rail (`Toggle Markdown table of contents`) matching Book Reader navigation with hover preview, pin mode, and centered modal fallback on narrow panes.
-- **Bilingual typography & i18n** — automatic English / Simplified Chinese interface matching Obsidian's language setting, plus independent English/Latin, Chinese prose, and marginalia/italic font presets and custom local font detection.
-- **Tufte sidenotes** — automatically converts standard Markdown `[^1]` footnotes in reading view into numbered Tufte sidenotes (floating in the outer right margin on wide panes, inline click toggles elsewhere) with command `Toggle automatic sidenotes`, plus non-intrusive Live Preview margin footnote previews (`wf-lp-fn-aside`) on inactive editor lines.
-- **Focus mode** — command `Toggle focus mode` hides ribbon, sidebars, status bar and view header.
+English | [简体中文](./README-zh.md)
 
-Works best with the Waitforit theme, and degrades gracefully with any other theme (it ships fallback `--wf-*` variables).
+[![Release](https://img.shields.io/github/v/release/Lan-zk/obsidian-waitforit-companion?style=flat-square&color=191816)](https://github.com/Lan-zk/obsidian-waitforit-companion/releases)
+[![Obsidian](https://img.shields.io/badge/Obsidian-1.14%2B-191816?style=flat-square)](https://obsidian.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-191816?style=flat-square)](./LICENSE)
 
-## Install
+</div>
 
-Copy `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/waitforit-companion/`, then enable the plugin.
+---
+
+## Overview
+
+**Waitforit Companion** extends Obsidian (`1.14+`) with interactive reading, annotation, navigation, and atmospheric features crafted to match Waitforit's paper-and-ink design language. While designed alongside the [Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) theme, it ships built-in `--wf-*` fallback variables and degrades gracefully on any other Obsidian theme.
+
+## Features
+
+- **Paginated Book Reader**
+  - Lays out Markdown notes into CSS column-paginated single-page (`1P`) or two-page (`2P`) spreads via command (`Toggle book reader for current note`), file context menu, or the note header button (`Read as a book`).
+  - Supports selectable physical page-turn animations (**Realistic page curl** with corner drag or **Paper cover slide**), background chapter prefetching, text-anchor position restoration, per-file reading progress persistence, cross-chapter search (`Mod+F`), inline footnote popovers, continuous internal-link history, and touch pinch-zoom / swipe gestures.
+- **Left-Edge Wave Ink-Rail Outline (Markdown & Book Reader)**
+  - Displays a quiet left-edge hierarchical heading rail (`H1`–`H3+` tick lengths) with past/current/upcoming progress contrast in both Markdown notes and Book Reader View.
+  - Hovering triggers a compositor-only Dock-style proximity wave and a clamped floating section preview card showing the heading + 2–3 line excerpt; click any tick/preview to jump, or switch to the full editorial directory card (pinned or modal).
+  - Safeguarded for ultra-long notes via 64-bucket hierarchical tick downsampling, bounded 18-line lazy excerpt extraction, `content-visibility: auto` list rows, and automatic motion collapse under E-Ink / `prefers-reduced-motion`.
+- **PDF-Style Reading & Book Annotations**
+  - Select text in Reading View or Book Reader to highlight (plain pencil wash or 6 mineral colors), underline (`<u>`), or attach inline notes synced directly to standard Markdown footnotes (`[^r-N]`).
+  - Includes a collapsible top brush toolbar (`Browse / Highlight / Underline / Note`), floating selection toolbar, right-click context menu, and inline note popover.
+- **Automatic Tufte Sidenotes**
+  - Converts standard Markdown `[^1]` footnotes in Reading View into numbered Tufte sidenotes (floating into the outer right margin on wide panes, interactive inline toggles elsewhere), plus lightweight Live Preview margin previews (`wf-lp-fn-aside`) on inactive editor lines.
+- **Living WebGL2 Meadow & Scroll Edge Fade**
+  - Renders a 24 fps (or 12 fps) procedural WebGL2 grass-and-creek landscape beneath the centered paper veil, automatically pausing when hidden, under `prefers-reduced-motion`, or in E-Ink mode.
+  - Optional top and bottom scroll edge fades on Markdown panes reusing `--wf-veil-rgb`.
+- **Bilingual Typography & Interface (`EN / 中文`)**
+  - Automatically follows Obsidian's UI language in English and Simplified Chinese, with independent Latin prose, CJK prose, and marginalia/italic font presets plus local font availability detection.
+- **Focus Mode**
+  - Hides ribbon, sidebars, status bar, and view header for distraction-free reading and writing.
+
+## Commands & Shortcuts
+
+### Obsidian Command Palette
+
+| Command | Description |
+| :--- | :--- |
+| `Toggle book reader for current note` | Switch the active Markdown note into or out of Book Reader View |
+| `Toggle book reader table of contents` | Open or close the full modal directory inside Book Reader |
+| `Search inside book reader` | Open cross-chapter search in Book Reader (`Mod+F`) |
+| `Toggle book reader single or two-page layout` | Toggle between `1P` and `2P` spread layout |
+| `Toggle Markdown table of contents` | Open or close the full directory modal in Markdown views |
+| `Toggle reading annotation toolbar` | Expand or collapse the top brush bar in Reading View / Book Reader |
+| `Toggle automatic sidenotes` | Enable or disable automatic `[^1]` → Tufte sidenote conversion |
+| `Toggle scroll edge fade` | Enable or disable top/bottom scroll veil fades |
+| `Toggle focus mode` | Hide workspace chrome (ribbon, sidebars, status bar, header) |
+| `Toggle meadow landscape` | Enable or disable the 24 fps WebGL2 Meadow backdrop |
+
+### Book Reader Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `ArrowRight` / `PageDown` / `Space` / `d` | Next page |
+| `ArrowLeft` / `PageUp` / `Shift+Space` / `a` | Previous page |
+| `t` | Toggle full Table of Contents modal |
+| `Mod+F` | Search across chapters |
+| `Alt+ArrowLeft` / `Alt+ArrowRight` | Navigate internal-link reading history |
+| `Home` / `End` | Jump to first / last page |
+| `Escape` | Close active overlay or return to note |
+
+## Settings Overview
+
+All options are grouped in **Settings → Waitforit Companion** with full Obsidian settings-search support:
+- **Meadow Landscape**: Enable backdrop, frame-rate cap (`24 fps` / `12 fps`), grass density, wind strength.
+- **Reading & Sidenotes**: Scroll edge fade, automatic `[^1]` Tufte sidenotes, hide floated bottom footnotes.
+- **Typography**: Independent Latin, CJK prose, and marginalia/italic font presets with custom local stack detection.
+- **Book Reading**: Page mode (`Auto` / `Always one page` / `Always two pages`), font scale, page-turn animation toggle, page-turn style (`Realistic page curl` / `Paper cover slide`).
+- **Markdown Outline & Annotations**: Left-edge heading rail toggle, reading & book annotations toggle.
+
+## Installation
+
+### Option 1: Obsidian Community Plugins / BRAT
+1. Open **Settings → Community plugins → Browse** and search for **Waitforit Companion** (or install via [BRAT](https://github.com/TfTHacker/obsidian42-brat) using `Lan-zk/obsidian-waitforit-companion`).
+2. Enable **Waitforit Companion**.
+
+### Option 2: Manual Installation
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/Lan-zk/obsidian-waitforit-companion/releases).
+2. Place all three files into `<YourVault>/.obsidian/plugins/waitforit-companion/`.
+3. Reload community plugins and enable **Waitforit Companion**.
+
+> **Requirement**: Obsidian `1.14.0` or newer (desktop and mobile supported).
 
 ## Development
 
 ```bash
 npm install
-npm test        # type-check, build, unit tests, headless WebGL2 tests
+npm test           # lint + lint:self-test + tsc + esbuild + unit tests + headless WebGL2 tests
+npm run build      # Type-check, build main.js, and sync artifacts to ../obsidian-waitforit-theme/test-vault
+npm run release 0.3.1  # Stage main.js, manifest.json, styles.css, and SHA256SUMS.txt in dist/release/
 ```
-
-`npm run build` also syncs the build into the sibling `obsidian-waitforit-theme/test-vault`.
 
 ## Credits & License
 
-Pagination and relayout strategy in `src/reader/` draws architectural inspiration from `obsidian-md-reader` and `obsidian-pagewise` (both MIT).
-
-MIT
+- Column pagination, heading-packed render blocks, and debounced relayout strategy in `src/reader/` draw architectural inspiration from [obsidian-md-reader](https://github.com/mrrepac/obsidian-md-reader) and [obsidian-pagewise](https://github.com/ttangents/obsidian-pagewise) (both MIT).
+- Released under the [MIT License](./LICENSE).
