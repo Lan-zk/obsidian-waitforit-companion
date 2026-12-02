@@ -337,7 +337,8 @@ export class FootnotePopover {
     private readonly viewport: HTMLElement,
     private readonly onNestedMarker: (marker: HTMLElement) => void,
     private readonly onClose: (refocus: boolean) => void,
-    private readonly onInternalLink?: (linkEl: HTMLAnchorElement, event: MouseEvent) => void
+    private readonly onInternalLink?: (linkEl: HTMLAnchorElement, event: MouseEvent) => void,
+    private readonly onEdit?: (marker: HTMLElement) => void
   ) {}
 
   isOpen(): boolean {
@@ -364,7 +365,21 @@ export class FootnotePopover {
 
     const head = pop.createDiv({ cls: "wf-reader-fn-pop-head" });
     head.createSpan({ cls: "wf-reader-fn-pop-title", text: t("reader.fnTitle", { n: num }) });
-    const closeBtn = head.createEl("button", {
+    const headActions = head.createDiv({ cls: "wf-reader-fn-pop-actions" });
+    if (this.onEdit) {
+      const editBtn = headActions.createEl("button", {
+        cls: "wf-reader-fn-edit clickable-icon",
+        attr: { type: "button", "aria-label": t("anno.editNote"), title: t("anno.editNote") },
+      });
+      setIcon(editBtn, "pencil");
+      editBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        const targetMarker = anchor;
+        this.close(false);
+        this.onEdit?.(targetMarker);
+      });
+    }
+    const closeBtn = headActions.createEl("button", {
       cls: "wf-reader-overlay-close clickable-icon",
       text: "×",
       attr: { type: "button", "aria-label": t("reader.fnClose") },

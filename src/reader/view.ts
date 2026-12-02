@@ -36,6 +36,7 @@ import {
   type PreparedFootnotes,
 } from "./footnotes";
 import { BookTocRail, FootnotePopover, SearchOverlay } from "./overlays";
+import { AnnotationSession } from "./reading-annotations";
 import {
   clearSearchHighlights,
   findRangeInContent,
@@ -183,6 +184,7 @@ export class BookReaderView extends ItemView {
   private tocRail: BookTocRail | null = null;
   private footnotePopover: FootnotePopover | null = null;
   private searchOverlay: SearchOverlay | null = null;
+  private annotationSession: AnnotationSession | null = null;
   private pageTurn: PageTurnController | null = null;
 
   private page = 0;
@@ -232,6 +234,7 @@ export class BookReaderView extends ItemView {
   private lastWheelDelta = 0;
   private lastTouchAt = 0;
   private pointerDownPos: { x: number; y: number } | null = null;
+  private hadSelectionOnPointerDown = false;
   private pointerCurlDrag: {
     pointerId: number;
     startX: number;
@@ -319,6 +322,10 @@ export class BookReaderView extends ItemView {
           return false;
         }
         if (key === "Escape") {
+          if (this.annotationSession?.handleEscape()) {
+            event.preventDefault();
+            return false;
+          }
           if (this.tocRail?.handleKey(event)) return false;
           if (this.searchOverlay?.isOpen()) {
             event.preventDefault();
@@ -371,6 +378,9 @@ export class BookReaderView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.containerEl.classList.add("wf-book-reader-pane");
+    this.addAction("highlighter", t("action.annotationToolbar"), () => {
+      this.annotationSession?.toggleToolbarExpanded();
+    });
     this.addAction("search", t("action.searchInBook"), () => this.toggleSearch());
     this.addAction("file-text", t("action.returnToNote"), () => {
       void this.leaveReader();
@@ -435,8 +445,35 @@ export class BookReaderView extends ItemView {
       (refocus) => {
         if (refocus) this.viewport?.focus();
       },
-      (linkEl, event) => this.handleInternalLinkClick(linkEl, event)
+      (linkEl, event) => this.handleInternalLinkClick(linkEl, event),
+      (marker) => {
+        void this.annotationSession?.openEditFootnoteForMarker(marker);
+      }
     );
+
+    this.annotationSession = new AnnotationSession({
+      plugin: this.plugin,
+      hostEl: viewport,
+      getContentEl: () => this.content,
+      getFile: () => this.file,
+      getHint: () => this.globalProgress(),
+      resolveFootnoteLabel: (marker) => {
+        if (!this.footnotes) return null;
+        const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
+        if (!Number.isFinite(num) || num < 1) return null;
+        return this.footnotes.labels[num - 1] ?? null;
+      },
+      onBeforeMutate: () => {
+        this.retainLayoutAnchor();
+      },
+      onAfterMutate: async () => {
+        this.clearModifyTimer();
+        await this.reloadModifiedFile();
+      },
+      onRefocus: () => {
+        this.viewport?.focus();
+      },
+    });
 
     this.searchOverlay = new SearchOverlay(
       viewport,
@@ -469,11 +506,24 @@ export class BookReaderView extends ItemView {
       this.togglePageMode();
     });
 
+    this.registerDomEvent(stage, "scroll", () => {
+      if (stage.scrollLeft !== 0) stage.scrollLeft = 0;
+      if (stage.scrollTop !== 0) stage.scrollTop = 0;
+    });
     this.registerDomEvent(viewport, "wheel", (event: WheelEvent) => this.onWheel(event), { passive: true });
     this.registerDomEvent(viewport, "pointerdown", (event: PointerEvent) => this.onPointerDown(event));
     this.registerDomEvent(viewport, "pointermove", (event: PointerEvent) => this.onPointerMove(event));
-    this.registerDomEvent(viewport, "pointerup", (event: PointerEvent) => this.onPointerUp(event));
+    this.registerDomEvent(viewport, "pointerup", (event: PointerEvent) => {
+      const wasCurl = Boolean(this.pointerCurlDrag?.active);
+      this.onPointerUp(event);
+      if (!wasCurl && !this.annotationSession?.contains(event.target)) {
+        this.annotationSession?.scheduleSelectionEvaluation(true);
+      }
+    });
     this.registerDomEvent(viewport, "pointercancel", () => this.cancelPointerCurl());
+    this.registerDomEvent(viewport, "contextmenu", (event: MouseEvent) => {
+      if (this.annotationSession?.handleContextMenu(event)) return;
+    });
     this.registerDomEvent(viewport, "click", (event: MouseEvent) => this.onClick(event));
     this.registerDomEvent(viewport, "keydown", (event: KeyboardEvent) => {
       if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement) {
@@ -483,6 +533,11 @@ export class BookReaderView extends ItemView {
           event.stopPropagation();
           this.openFootnoteMarker(fnMarker);
         }
+      }
+    });
+    this.registerDomEvent(viewport, "keyup", (event: KeyboardEvent) => {
+      if (event.shiftKey || event.key.startsWith("Arrow")) {
+        this.annotationSession?.scheduleSelectionEvaluation(false);
       }
     });
 
@@ -546,9 +601,26 @@ export class BookReaderView extends ItemView {
     );
   }
 
+  private boundDoc: Document | null = null;
+  private readonly onDocSelectionChange = (): void => {
+    const win = this.boundDoc?.defaultView ?? this.containerEl.win;
+    const sel = win.getSelection();
+    if (!sel || sel.isCollapsed) {
+      this.annotationSession?.hideTransient();
+    } else if (!this.annotationSession?.isPenMode()) {
+      this.annotationSession?.scheduleSelectionEvaluation(false);
+    }
+  };
+
   private bindObservers(win: Window): void {
     this.viewportObserver?.disconnect();
     this.blockObserver?.disconnect();
+    if (this.boundDoc) {
+      this.boundDoc.removeEventListener("selectionchange", this.onDocSelectionChange);
+      this.boundDoc = null;
+    }
+    this.boundDoc = win.document;
+    this.boundDoc.addEventListener("selectionchange", this.onDocSelectionChange);
     const Observer = (win as unknown as { ResizeObserver?: ResizeObserverCtor }).ResizeObserver;
     if (!Observer || !this.viewport) return;
     this.viewportObserver = new Observer(() => {
@@ -575,6 +647,12 @@ export class BookReaderView extends ItemView {
     this.clearChapterCache();
     this.tocRail?.destroy();
     this.tocRail = null;
+    this.annotationSession?.destroy();
+    this.annotationSession = null;
+    if (this.boundDoc) {
+      this.boundDoc.removeEventListener("selectionchange", this.onDocSelectionChange);
+      this.boundDoc = null;
+    }
     this.footnotePopover?.close(false);
     this.searchOverlay?.close(false);
     this.viewportObserver?.disconnect();
@@ -668,8 +746,19 @@ export class BookReaderView extends ItemView {
   refresh(): void {
     this.retainLayoutAnchor();
     this.applyVisualSettings();
+    this.annotationSession?.syncFromSettings();
     this.lastLayoutKey = "";
     this.measure(true);
+  }
+
+  /** Toggles the collapsible annotation brush toolbar in this book reader pane. */
+  toggleAnnotationToolbar(): void {
+    this.annotationSession?.toggleToolbarExpanded();
+  }
+
+  /** Syncs annotation toolbar state from plugin settings without re-measuring pages. */
+  syncAnnotationSettings(): void {
+    this.annotationSession?.syncFromSettings();
   }
 
   /** Switches between single-page book and two-page spread while keeping the current anchor. */
@@ -745,6 +834,8 @@ export class BookReaderView extends ItemView {
     }
     this.footnotePopover?.close(false);
     this.tocRail?.close(false);
+    this.annotationSession?.hideTransient();
+    this.annotationSession?.notePopover.close();
     clearSearchHighlights(this.content);
 
     if (stashCurrent && this.chapterIndex !== index && this.renderComponent) {
@@ -1171,6 +1262,7 @@ export class BookReaderView extends ItemView {
 
     this.stage.classList.toggle("wf-two", columns === 2);
     this.stage.classList.toggle("wf-single", columns === 1 && singlePad > 0);
+    this.containerEl.classList.toggle("wf-reader-is-single", columns === 1);
     this.viewport.setCssProps({
       "--wf-stage-width": `${stageWidth}px`,
       "--wf-content-width": `${contentWidth}px`,
@@ -1506,6 +1598,8 @@ export class BookReaderView extends ItemView {
       const previousPage = this.page;
       const direction = target > previousPage ? 1 : -1;
       this.footnotePopover?.close(false);
+      this.annotationSession?.hideTransient();
+      this.annotationSession?.notePopover.close();
       this.readingAnchor = null;
       this.pendingAnchor = null;
       this.pendingEndPage = false;
@@ -1738,8 +1832,20 @@ export class BookReaderView extends ItemView {
   private onPointerDown(event: PointerEvent): void {
     if (event.pointerType === "touch") return;
     this.pointerDownPos = { x: event.clientX, y: event.clientY };
+    const sel = this.containerEl.win.getSelection();
+    this.hadSelectionOnPointerDown = Boolean(
+      sel && !sel.isCollapsed && sel.toString().trim().length > 0
+    );
+    if (this.annotationSession?.contains(event.target)) {
+      return;
+    }
+    if (this.annotationSession?.isNotePopoverOpen()) {
+      this.annotationSession.notePopover.close();
+    }
     if (
       event.button !== 0 ||
+      this.hadSelectionOnPointerDown ||
+      this.annotationSession?.isPenMode() ||
       this.plugin.settings.bookPageStyle !== "curl" ||
       !this.shouldAnimateTurn(false) ||
       !this.stage ||
@@ -1752,7 +1858,7 @@ export class BookReaderView extends ItemView {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
       target?.closest(
-        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-reader-fn"
+        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-collapse-tab, .wf-anno-float, .wf-anno-note-pop"
       )
     ) {
       return;
@@ -1762,9 +1868,10 @@ export class BookReaderView extends ItemView {
     const stageY = event.clientY - rect.top;
     if (stageX < 0 || stageX > rect.width || stageY < 0 || stageY > rect.height) return;
 
+    const edgeZone = Math.min(40, rect.width * 0.07);
     let direction: -1 | 1 | 0 = 0;
-    if (stageX >= rect.width * 0.88 && this.page + 1 < this.totalPages) direction = 1;
-    else if (stageX <= rect.width * 0.12 && this.page - 1 >= 0) direction = -1;
+    if (stageX >= rect.width - edgeZone && this.page + 1 < this.totalPages) direction = 1;
+    else if (stageX <= edgeZone && this.page - 1 >= 0) direction = -1;
     if (direction === 0) return;
 
     this.pointerCurlDrag = {
@@ -1880,6 +1987,9 @@ export class BookReaderView extends ItemView {
     if (Date.now() - this.lastTouchAt < 650) return;
 
     const target = event.target instanceof HTMLElement ? event.target : null;
+    if (this.annotationSession?.contains(target)) {
+      return;
+    }
 
     if (this.tocRail?.isOpen() && !this.tocRail.contains(target)) {
       this.tocRail.close(false);
@@ -1908,6 +2018,13 @@ export class BookReaderView extends ItemView {
       return;
     }
 
+    if (event.detail >= 2) return;
+    if (this.hadSelectionOnPointerDown) {
+      this.hadSelectionOnPointerDown = false;
+      return;
+    }
+    if (this.annotationSession?.isPenMode()) return;
+
     const selection = this.containerEl.win.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
     if (this.pointerDownPos) {
@@ -1918,7 +2035,7 @@ export class BookReaderView extends ItemView {
 
     if (
       target?.closest(
-        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search"
+        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-collapse-tab, .wf-anno-float, .wf-anno-note-pop"
       )
     ) {
       return;
@@ -1968,8 +2085,10 @@ export class BookReaderView extends ItemView {
     }
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
+      this.annotationSession?.isPenMode() ||
+      this.annotationSession?.contains(target) ||
       target?.closest(
-        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, a, button, input"
+        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-collapse-tab, .wf-anno-float, .wf-anno-note-pop, a, button, input"
       )
     ) {
       return;
@@ -2094,8 +2213,14 @@ export class BookReaderView extends ItemView {
         this.footnotePopover.close(false);
         return;
       }
+      const sel = this.containerEl.win.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        this.annotationSession?.scheduleSelectionEvaluation(true);
+        return;
+      }
       if (
-        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title") &&
+        !this.annotationSession?.isPenMode() &&
+        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-anno-topbar, .wf-anno-collapse-tab, .wf-anno-float, .wf-anno-note-pop") &&
         this.viewport
       ) {
         const rect = this.viewport.getBoundingClientRect();

@@ -17,6 +17,7 @@ const EN_MESSAGES = {
   "cmd.searchBookReader": "Search inside book reader",
   "cmd.toggleBookPageMode": "Toggle book reader single or two-page layout",
   "cmd.toggleMarkdownToc": "Toggle Markdown table of contents",
+  "cmd.toggleAnnotationToolbar": "Toggle reading annotation toolbar",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -25,6 +26,43 @@ const EN_MESSAGES = {
   "action.toc": "Table of contents",
   "action.switchToSingle": "Switch to single-page book",
   "action.switchToDouble": "Switch to two-page spread",
+  "action.annotationToolbar": "Reading annotation tools",
+
+  // Annotations
+  "anno.toolsToggle": "Annotate",
+  "anno.toolsExpand": "Expand annotation toolbar",
+  "anno.toolsCollapse": "Collapse annotation toolbar",
+  "anno.modeBrowse": "Browse",
+  "anno.modeHighlight": "Highlight",
+  "anno.modeUnderline": "Underline",
+  "anno.modeNote": "Note",
+  "anno.copy": "Copy",
+  "anno.copied": "Copied to clipboard",
+  "anno.highlight": "Highlight",
+  "anno.underline": "Underline",
+  "anno.annotate": "Add annotation",
+  "anno.editNote": "Edit annotation",
+  "anno.deleteNote": "Delete annotation",
+  "anno.clearFormat": "Remove mark",
+  "anno.removeHighlight": "Remove highlight",
+  "anno.removeUnderline": "Remove underline",
+  "anno.color.plain": "Plain ink wash",
+  "anno.color.red": "Cinnabar red",
+  "anno.color.orange": "Ochre orange",
+  "anno.color.yellow": "Warm yellow",
+  "anno.color.green": "Celadon green",
+  "anno.color.blue": "Indigo blue",
+  "anno.color.purple": "Mineral purple",
+  "anno.noteTitleNew": "Add annotation",
+  "anno.noteTitleEdit": "Edit annotation",
+  "anno.notePlaceholder": "Write margin note (Markdown supported)…",
+  "anno.noteAlsoHighlight": "Also highlight selection",
+  "anno.noteSave": "Save",
+  "anno.noteCancel": "Cancel",
+  "anno.noteDelete": "Delete",
+  "anno.crossBlockNotice": "Please select text within a single paragraph to mark.",
+  "anno.notMatchedNotice": "Could not locate selected text in source Markdown.",
+  "anno.readOnlyNotice": "No writable Markdown file for this view.",
 
   // Reader UI
   "reader.titlePrefix": "Book: {name}",
@@ -133,6 +171,8 @@ const EN_MESSAGES = {
   "settings.groupToc": "Markdown outline",
   "settings.enableMarkdownToc.name": "Enable left-edge heading rail",
   "settings.enableMarkdownToc.desc": "Show a quiet left-edge heading rail in Markdown notes that expands on hover without crowding prose or right-side marginalia.",
+  "settings.enableReadingAnnotations.name": "Enable reading annotations",
+  "settings.enableReadingAnnotations.desc": "Enable text selection, floating highlight/underline/footnote toolbar, collapsible brush bar, and right-click menu in book reader and reading view.",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;
@@ -148,6 +188,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.searchBookReader": "在翻书阅读器内搜索",
   "cmd.toggleBookPageMode": "切换翻书单页 / 双页版式",
   "cmd.toggleMarkdownToc": "切换 Markdown 笔记目录",
+  "cmd.toggleAnnotationToolbar": "展开 / 收起阅读标注工具栏",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -156,6 +197,43 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "action.toc": "目录",
   "action.switchToSingle": "切换为单页书籍",
   "action.switchToDouble": "切换为双页对开",
+  "action.annotationToolbar": "阅读标注工具栏",
+
+  // Annotations
+  "anno.toolsToggle": "标注",
+  "anno.toolsExpand": "展开标注工具栏",
+  "anno.toolsCollapse": "收起标注工具栏",
+  "anno.modeBrowse": "浏览",
+  "anno.modeHighlight": "荧光笔",
+  "anno.modeUnderline": "下划线",
+  "anno.modeNote": "批注",
+  "anno.copy": "复制",
+  "anno.copied": "已复制到剪贴板",
+  "anno.highlight": "高亮",
+  "anno.underline": "下划线",
+  "anno.annotate": "添加批注",
+  "anno.editNote": "编辑批注",
+  "anno.deleteNote": "删除批注",
+  "anno.clearFormat": "清除标记",
+  "anno.removeHighlight": "取消高亮",
+  "anno.removeUnderline": "取消下划线",
+  "anno.color.plain": "素墨淡晕",
+  "anno.color.red": "朱砂红",
+  "anno.color.orange": "赭石橙",
+  "anno.color.yellow": "缃黄",
+  "anno.color.green": "青绿",
+  "anno.color.blue": "靛青蓝",
+  "anno.color.purple": "紫毫",
+  "anno.noteTitleNew": "添加批注",
+  "anno.noteTitleEdit": "编辑批注",
+  "anno.notePlaceholder": "输入批注内容（支持 Markdown）…",
+  "anno.noteAlsoHighlight": "同时高亮选中文字",
+  "anno.noteSave": "保存",
+  "anno.noteCancel": "取消",
+  "anno.noteDelete": "删除",
+  "anno.crossBlockNotice": "请在同一段落内选中文字进行标注。",
+  "anno.notMatchedNotice": "未能将选中文字精确定位到原文。",
+  "anno.readOnlyNotice": "当前视图没有可写入的 Markdown 文件。",
 
   // Reader UI
   "reader.titlePrefix": "书籍：{name}",
@@ -264,6 +342,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "settings.groupToc": "Markdown 目录导航",
   "settings.enableMarkdownToc.name": "启用左缘隐墨刻度尺目录",
   "settings.enableMarkdownToc.desc": "在普通笔记左侧边缘显示极轻章节刻度尺，悬停展开目录卡片并支持跳转，不抢占正文与右侧边注。",
+  "settings.enableReadingAnnotations.name": "启用阅读视图快捷标注",
+  "settings.enableReadingAnnotations.desc": "在翻书阅读视图与 Obsidian 原生阅读视图中支持划词复制、选区浮条、可折叠顶部画笔栏与右键菜单（高亮、下划线、脚注批注）。",
 };
 
 const DICTS: Record<Locale, Record<MessageKey, string>> = {

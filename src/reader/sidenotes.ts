@@ -116,6 +116,19 @@ class SidenoteRenderChild extends MarkdownRenderChild {
   }
 }
 
+/** Extracts raw ID, href, display ordinal, and original Markdown label from Obsidian's footnote `<sup>`. */
+export function extractFootnoteRefDescriptor(sup: HTMLElement): FootnoteRefDescriptor {
+  const link = sup.querySelector<HTMLAnchorElement>("a.footnote-link, a");
+  const footref = link?.getAttribute("data-footref")?.trim() || null;
+  const rawText = link?.textContent?.replace(/^\[|\]$/g, "").trim() || null;
+  return {
+    rawId: sup.getAttribute("data-footnote-id") ?? sup.id ?? null,
+    href: link?.getAttribute("href") ?? null,
+    footref,
+    ordinalText: rawText ?? footref,
+  };
+}
+
 export class SidenoteManager {
   private readonly docs = new Map<string, DocRenderState>();
   private nextId = 0;
@@ -149,6 +162,12 @@ export class SidenoteManager {
     for (const doc of this.docs.values()) {
       if (doc.sourcePath === sourcePath) {
         doc.metaPromise = null;
+        doc.domByRawId.clear();
+        doc.domByKey.clear();
+        doc.domByOrdinal.clear();
+        doc.floatedRawIds.clear();
+        doc.floatedKeys.clear();
+        doc.floatedOrdinals.clear();
       }
     }
   }
@@ -267,12 +286,16 @@ export class SidenoteManager {
       return state.domByRawId.get(cleanHref)!;
     }
     const key = extractFootnoteKey(ref.href) ?? extractFootnoteKey(ref.rawId);
-    if (key && state.domByKey.has(key)) {
+    const labelCompatible = !ref.footref || !key || ref.footref === key;
+    if (labelCompatible && key && state.domByKey.has(key)) {
       return state.domByKey.get(key)!;
     }
     const ord = parseInt(ref.ordinalText ?? "", 10);
-    if (Number.isFinite(ord) && state.domByOrdinal.has(ord)) {
-      return state.domByOrdinal.get(ord)!;
+    if (labelCompatible && Number.isFinite(ord) && state.domByOrdinal.has(ord)) {
+      const byOrd = state.domByOrdinal.get(ord)!;
+      if (!key || !byOrd.key || byOrd.key === key) {
+        return byOrd;
+      }
     }
     return null;
   }
@@ -336,12 +359,7 @@ export class SidenoteManager {
 
     for (const sup of refs) {
       sup.setAttribute("data-wf-sidenote", "1");
-      const link = sup.querySelector<HTMLAnchorElement>("a.footnote-link, a");
-      const desc: FootnoteRefDescriptor = {
-        rawId: sup.getAttribute("data-footnote-id") ?? sup.id ?? null,
-        href: link?.getAttribute("href") ?? null,
-        ordinalText: link?.getAttribute("data-footref") ?? link?.textContent?.trim() ?? null,
-      };
+      const desc = extractFootnoteRefDescriptor(sup);
 
       const domHit = this.resolveDomRecord(state, desc);
       if (domHit) {

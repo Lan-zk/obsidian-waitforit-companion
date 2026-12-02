@@ -31,6 +31,8 @@ export interface FootnoteRefDescriptor {
   rawId: string | null;
   href: string | null;
   ordinalText: string | null;
+  /** Obsidian's `data-footref` attribute holding the original Markdown footnote label. */
+  footref?: string | null;
 }
 
 export interface LpInlineRef {
@@ -107,6 +109,22 @@ export function resolveFootnoteFromMeta(
   ref: FootnoteRefDescriptor,
   meta: FootnoteMeta
 ): { key: string; markdown: string; ordinal: number } | null {
+  // Obsidian stores the true Markdown label in `data-footref` while numbering `href` (`#fn-1-...`).
+  const footref = ref.footref?.trim();
+  if (footref) {
+    const direct = meta.notes.get(footref);
+    if (direct) {
+      return { key: footref, markdown: direct, ordinal: meta.order.get(footref) ?? 0 };
+    }
+    const lower = footref.toLowerCase();
+    for (const [label, md] of meta.notes.entries()) {
+      if (label.toLowerCase() === lower) {
+        return { key: label, markdown: md, ordinal: meta.order.get(label) ?? 0 };
+      }
+    }
+    return null;
+  }
+
   const candidates = [extractFootnoteKey(ref.href), extractFootnoteKey(ref.rawId)].filter(
     (item): item is string => Boolean(item)
   );

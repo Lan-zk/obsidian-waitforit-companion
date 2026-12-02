@@ -1,6 +1,7 @@
 import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
 import { t } from "./i18n";
 import type WaitforitCompanionPlugin from "./main";
+import type { HighlightColor } from "./reader/annotations";
 import {
   CJK_MARGINALIA_PRESET_KEYS,
   CJK_PROSE_PRESET_KEYS,
@@ -30,6 +31,10 @@ export interface WaitforitCompanionSettings {
   bookAnimate: boolean;
   bookPageStyle: "curl" | "cover";
   enableMarkdownToc: boolean;
+  enableReadingAnnotations: boolean;
+  annotationToolbarExpanded: boolean;
+  annotationBrushColor: HighlightColor;
+  annotationAlsoHighlight: boolean;
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
@@ -51,6 +56,10 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   bookAnimate: true,
   bookPageStyle: "curl",
   enableMarkdownToc: true,
+  enableReadingAnnotations: true,
+  annotationToolbarExpanded: false,
+  annotationBrushColor: "yellow",
+  annotationAlsoHighlight: false,
 };
 
 function buildPresetOptions(
@@ -267,6 +276,11 @@ export class WaitforitSettingTab extends PluginSettingTab {
             desc: t("settings.enableMarkdownToc.desc"),
             control: { type: "toggle", key: "enableMarkdownToc" },
           },
+          {
+            name: t("settings.enableReadingAnnotations.name"),
+            desc: t("settings.enableReadingAnnotations.desc"),
+            control: { type: "toggle", key: "enableReadingAnnotations" },
+          },
         ],
       },
     ];
@@ -310,6 +324,9 @@ export class WaitforitSettingTab extends PluginSettingTab {
     }
     if (key === "enableMarkdownToc") {
       this.plugin.syncMarkdownToc();
+    }
+    if (key === "enableReadingAnnotations") {
+      this.plugin.syncReadingAnnotations();
     }
     if (key.startsWith("book")) this.plugin.syncBookReader();
     if (

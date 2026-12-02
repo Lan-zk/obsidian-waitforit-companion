@@ -4,6 +4,7 @@ import { MeadowEngine } from "./meadow/engine";
 import type { TextAnchor } from "./reader/anchors";
 import { createLpFootnoteExtension } from "./reader/lp-footnotes";
 import { MarkdownTocController } from "./reader/markdown-toc";
+import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
@@ -30,6 +31,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private sidenotes: SidenoteManager | null = null;
   private scrollFade: ScrollFadeController | null = null;
   private markdownToc: MarkdownTocController | null = null;
+  private readingAnnotations: ReadingAnnotationController | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly actionElements = new Set<HTMLElement>();
   private layoutRate = 0;
@@ -187,6 +189,25 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "toggle-reading-annotation-toolbar",
+      name: t("cmd.toggleAnnotationToolbar"),
+      checkCallback: (checking: boolean) => {
+        if (!this.settings.enableReadingAnnotations) return false;
+        const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
+        if (readerView) {
+          if (!checking) readerView.toggleAnnotationToolbar();
+          return true;
+        }
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (markdownView?.file && markdownView.getMode() === "preview") {
+          if (!checking) this.readingAnnotations?.toggleActiveToolbar();
+          return true;
+        }
+        return false;
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;
@@ -207,6 +228,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.scrollFade.mount();
       this.markdownToc = new MarkdownTocController(this);
       this.markdownToc.mount();
+      this.readingAnnotations = new ReadingAnnotationController(this);
+      this.readingAnnotations.mount();
       this.syncMarkdownHeaderActions();
     });
 
@@ -248,6 +271,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.scrollFade = null;
     this.markdownToc?.destroy();
     this.markdownToc = null;
+    this.readingAnnotations?.destroy();
+    this.readingAnnotations = null;
     for (const btn of this.actionElements) {
       btn.remove();
     }
@@ -270,6 +295,23 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
   syncMarkdownToc(): void {
     this.markdownToc?.syncEnabled();
+  }
+
+  syncReadingAnnotations(): void {
+    this.readingAnnotations?.syncEnabled();
+    this.syncBookReader();
+  }
+
+  invalidateSidenotes(filePath: string): void {
+    this.sidenotes?.invalidateFile(filePath);
+  }
+
+  syncAnnotationToolbars(): void {
+    this.readingAnnotations?.syncFromSettings();
+    for (const leaf of this.app.workspace.getLeavesOfType(BOOK_READER_VIEW_TYPE)) {
+      const view = leaf.view;
+      if (view instanceof BookReaderView) view.syncAnnotationSettings();
+    }
   }
 
   private syncMarkdownHeaderActions(): void {

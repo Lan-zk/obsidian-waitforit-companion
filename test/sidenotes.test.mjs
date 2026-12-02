@@ -58,3 +58,27 @@ test("parseFootnoteMeta and resolveFootnoteFromMeta resolve named and ordinal re
   );
   assert.deepEqual(byOrd, { key: "beta", markdown: "Beta note body.", ordinal: 2 });
 });
+
+test("resolveFootnoteFromMeta prioritizes data-footref over ordinal fn-1 href collisions", async () => {
+  const { parseFootnoteMeta, resolveFootnoteFromMeta } = await loadFootnotesModule();
+  const body = [
+    "Opening sentence[^r-1] before existing note.",
+    "",
+    "Later paragraph[^1].",
+    "",
+    "[^1]: Original numeric footnote.",
+    "[^r-1]: Added reading annotation.",
+  ].join("\n");
+
+  const meta = parseFootnoteMeta(body);
+  const resolved = resolveFootnoteFromMeta(
+    {
+      rawId: "fnref-1-ace50e525e2c9197",
+      href: "#fn-1-ace50e525e2c9197",
+      footref: "r-1",
+      ordinalText: "1",
+    },
+    meta
+  );
+  assert.deepEqual(resolved, { key: "r-1", markdown: "Added reading annotation.", ordinal: 1 });
+});

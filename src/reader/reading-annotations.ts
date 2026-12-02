@@ -1,0 +1,677 @@
+/**
+ * Shared annotation session controller & built-in Reading View integration.
+ * Powers selection floating bars, collapsible top brush toolbars, inline
+ * footnote note popovers, and right-click context menus in both BookReaderView
+ * and Obsidian's built-in Markdown Reading View (`mode === "preview"`).
+ */
+import { MarkdownView, Notice, TFile, type EventRef } from "obsidian";
+import { t } from "../i18n";
+import type WaitforitCompanionPlugin from "../main";
+import {
+  addFootnoteAnnotation,
+  applyHighlight,
+  applyUnderline,
+  buildMarkdownSourceMap,
+  deleteFootnoteAnnotation,
+  inspectAnnotationState,
+  matchSelectionInSource,
+  removeHighlight,
+  removeUnderline,
+  updateFootnoteAnnotation,
+  type HighlightColor,
+  type SourceRangeMatch,
+} from "./annotations";
+import {
+  AnnotationFloatBar,
+  AnnotationNotePopover,
+  AnnotationTopBar,
+  extractSelectionFromContainer,
+  inspectContextTarget,
+  showAnnotationContextMenu,
+  type ExtractedSelection,
+  type ReaderToolMode,
+} from "./annotation-ui";
+import { parseFootnoteMeta, resolveFootnoteFromMeta } from "./footnotes";
+import { stripFrontmatter } from "./markdown-utils";
+import { extractFootnoteRefDescriptor } from "./sidenotes";
+
+export interface AnnotationSessionOptions {
+  plugin: WaitforitCompanionPlugin;
+  hostEl: HTMLElement;
+  getContentEl: () => HTMLElement | null;
+  getFile: () => TFile | null;
+  getHint: () => number;
+  resolveFootnoteLabel: (marker: HTMLElement, rawMarkdown: string) => string | null;
+  onBeforeMutate?: () => void;
+  onAfterMutate?: (file: TFile) => void | Promise<void>;
+  onRefocus?: () => void;
+}
+
+/**
+ * Coordinates the top brush bar, floating selection bar, note popover, and
+ * right-click menu over a single reading surface.
+ */
+export class AnnotationSession {
+  readonly topBar: AnnotationTopBar;
+  readonly floatBar: AnnotationFloatBar;
+  readonly notePopover: AnnotationNotePopover;
+
+  private activeSelection: ExtractedSelection | null = null;
+  private selectionTimer: number | null = null;
+  private mutating = false;
+
+  constructor(private readonly opts: AnnotationSessionOptions) {
+    this.topBar = new AnnotationTopBar(
+      opts.hostEl,
+      {
+        onToggleExpand: (expanded) => {
+          opts.plugin.settings.annotationToolbarExpanded = expanded;
+          void opts.plugin.saveSettings();
+          opts.plugin.syncAnnotationToolbars();
+        },
+        onModeChange: () => {
+          this.floatBar.hide();
+        },
+        onBrushColorChange: (color) => {
+          opts.plugin.settings.annotationBrushColor = color;
+          void opts.plugin.saveSettings();
+          opts.plugin.syncAnnotationToolbars();
+        },
+      },
+      {
+        enabled: opts.plugin.settings.enableReadingAnnotations,
+        expanded: opts.plugin.settings.annotationToolbarExpanded,
+        brushColor: opts.plugin.settings.annotationBrushColor,
+      }
+    );
+
+    this.floatBar = new AnnotationFloatBar(opts.hostEl, {
+      onCopy: () => {
+        const sel = this.activeSelection;
+        if (sel) void this.copySelection(sel);
+      },
+      onHighlight: (color, activeColor) => {
+        const sel = this.activeSelection;
+        if (!sel) return;
+        if (activeColor === color) void this.clearHighlight(sel);
+        else void this.highlightSelection(sel, color);
+      },
+      onUnderline: (active) => {
+        const sel = this.activeSelection;
+        if (!sel) return;
+        void this.toggleUnderline(sel, active);
+      },
+      onAnnotate: () => {
+        const sel = this.activeSelection;
+        if (sel) this.openCreateNotePopover(sel);
+      },
+      onClear: () => {
+        const sel = this.activeSelection;
+        if (sel) void this.clearAllMarks(sel);
+      },
+    });
+
+    this.notePopover = new AnnotationNotePopover(opts.hostEl);
+  }
+
+  private get win(): Window {
+    return this.opts.hostEl.ownerDocument.defaultView ?? window;
+  }
+
+  isEnabled(): boolean {
+    return this.opts.plugin.settings.enableReadingAnnotations;
+  }
+
+  isPenMode(): boolean {
+    return this.isEnabled() && this.topBar.getMode() !== "browse";
+  }
+
+  isNotePopoverOpen(): boolean {
+    return this.notePopover.isOpen();
+  }
+
+  contains(target: EventTarget | null): boolean {
+    return (
+      this.topBar.contains(target) ||
+      this.floatBar.contains(target) ||
+      this.notePopover.contains(target)
+    );
+  }
+
+  syncFromSettings(): void {
+    this.topBar.setEnabled(this.opts.plugin.settings.enableReadingAnnotations);
+    this.topBar.setExpanded(this.opts.plugin.settings.annotationToolbarExpanded, false);
+    this.topBar.setBrushColor(this.opts.plugin.settings.annotationBrushColor, false);
+    if (!this.opts.plugin.settings.enableReadingAnnotations) {
+      this.floatBar.hide();
+      this.notePopover.close();
+    }
+  }
+
+  toggleToolbarExpanded(): void {
+    if (!this.isEnabled()) return;
+    this.topBar.setExpanded(!this.topBar.isExpanded(), true);
+  }
+
+  setToolMode(mode: ReaderToolMode): void {
+    this.topBar.setMode(mode, true);
+  }
+
+  hideTransient(): void {
+    this.clearSelectionTimer();
+    this.floatBar.hide();
+  }
+
+  handleEscape(): boolean {
+    if (this.notePopover.isOpen()) {
+      this.notePopover.close();
+      this.opts.onRefocus?.();
+      return true;
+    }
+    if (this.floatBar.isOpen()) {
+      this.floatBar.hide();
+      this.clearBrowserSelection();
+      this.opts.onRefocus?.();
+      return true;
+    }
+    if (this.topBar.getMode() !== "browse") {
+      this.topBar.setMode("browse", true);
+      this.opts.onRefocus?.();
+      return true;
+    }
+    return false;
+  }
+
+  scheduleSelectionEvaluation(fromPointerOrKey = false): void {
+    if (!this.isEnabled()) return;
+    this.clearSelectionTimer();
+    const delay = fromPointerOrKey ? 18 : 60;
+    this.selectionTimer = this.win.setTimeout(() => {
+      this.selectionTimer = null;
+      this.evaluateCurrentSelection(fromPointerOrKey);
+    }, delay);
+  }
+
+  evaluateCurrentSelection(triggerPenAction: boolean): void {
+    if (!this.isEnabled() || this.mutating || this.notePopover.isOpen()) return;
+    const contentEl = this.opts.getContentEl();
+    if (!contentEl) {
+      this.floatBar.hide();
+      this.activeSelection = null;
+      return;
+    }
+
+    const sel = this.win.getSelection();
+    const extracted = extractSelectionFromContainer(contentEl, sel, this.opts.getHint());
+    if (!extracted) {
+      this.activeSelection = null;
+      this.floatBar.hide();
+      return;
+    }
+
+    this.activeSelection = extracted;
+    const mode = this.topBar.getMode();
+    if (mode !== "browse") {
+      this.floatBar.hide();
+      if (!triggerPenAction) return;
+      if (mode === "highlight") {
+        void this.highlightSelection(extracted, this.topBar.getBrushColor());
+      } else if (mode === "underline") {
+        void this.toggleUnderline(extracted, extracted.domHasUnderline);
+      } else if (mode === "note") {
+        this.openCreateNotePopover(extracted);
+      }
+      return;
+    }
+
+    this.floatBar.show(extracted);
+  }
+
+  handleContextMenu(event: MouseEvent): boolean {
+    if (!this.isEnabled()) return false;
+    const contentEl = this.opts.getContentEl();
+    if (!contentEl) return false;
+    const target = inspectContextTarget(contentEl, event, this.opts.getHint());
+    if (!target) return false;
+
+    event.preventDefault();
+    event.stopPropagation();
+    this.floatBar.hide();
+
+    showAnnotationContextMenu(event, target, {
+      onCopy: (sel) => void this.copySelection(sel),
+      onHighlight: (sel, color) => void this.highlightSelection(sel, color),
+      onRemoveHighlight: (sel) => void this.clearHighlight(sel),
+      onToggleUnderline: (sel, active) => void this.toggleUnderline(sel, active),
+      onAnnotate: (sel) => this.openCreateNotePopover(sel),
+      onClearAll: (sel) => void this.clearAllMarks(sel),
+      onEditFootnote: (marker) => void this.openEditFootnoteForMarker(marker),
+      onDeleteFootnote: (marker) => void this.deleteFootnoteForMarker(marker),
+    });
+    return true;
+  }
+
+  async copySelection(sel: ExtractedSelection): Promise<void> {
+    const rawText = sel.range.toString().trim() || sel.query.selected;
+    if (!rawText) return;
+    try {
+      await this.win.navigator.clipboard.writeText(rawText);
+      new Notice(t("anno.copied"));
+    } catch {
+      // Clipboard API unavailable in restricted context
+    }
+    this.floatBar.hide();
+  }
+
+  async highlightSelection(sel: ExtractedSelection, color: HighlightColor): Promise<void> {
+    await this.mutateWithSelection(sel, (raw, match) => applyHighlight(raw, match, color));
+  }
+
+  async clearHighlight(sel: ExtractedSelection): Promise<void> {
+    await this.mutateWithSelection(sel, (raw, match) => removeHighlight(raw, match));
+  }
+
+  async toggleUnderline(sel: ExtractedSelection, currentlyActive: boolean): Promise<void> {
+    await this.mutateWithSelection(sel, (raw, match) =>
+      currentlyActive ? removeUnderline(raw, match) : applyUnderline(raw, match)
+    );
+  }
+
+  async clearAllMarks(sel: ExtractedSelection): Promise<void> {
+    await this.mutateWithSelection(sel, (raw, match) => {
+      const noHl = removeHighlight(raw, match);
+      const map = buildMarkdownSourceMap(noHl);
+      const rematch = matchSelectionInSource(map, sel.query);
+      if (!rematch.ok) return noHl;
+      return removeUnderline(noHl, rematch);
+    });
+  }
+
+  openCreateNotePopover(sel: ExtractedSelection): void {
+    this.floatBar.hide();
+    this.notePopover.open({
+      mode: "create",
+      anchorRect: sel.rect,
+      quote: sel.query.selected,
+      alsoHighlightDefault: this.opts.plugin.settings.annotationAlsoHighlight,
+      onSave: async (noteText, alsoHighlight) => {
+        if (this.opts.plugin.settings.annotationAlsoHighlight !== alsoHighlight) {
+          this.opts.plugin.settings.annotationAlsoHighlight = alsoHighlight;
+          await this.opts.plugin.saveSettings();
+        }
+        await this.mutateWithSelection(sel, (raw, match) => {
+          const res = addFootnoteAnnotation(raw, match, noteText, {
+            alsoHighlight: alsoHighlight ? this.topBar.getBrushColor() : null,
+          });
+          return res.content;
+        });
+      },
+      onClose: () => {
+        this.opts.onRefocus?.();
+      },
+    });
+  }
+
+  async openEditFootnoteForMarker(marker: HTMLElement): Promise<void> {
+    const file = this.opts.getFile();
+    if (!file) {
+      new Notice(t("anno.readOnlyNotice"));
+      return;
+    }
+    const raw = await this.opts.plugin.app.vault.cachedRead(file);
+    const label = this.opts.resolveFootnoteLabel(marker, raw);
+    if (!label) return;
+
+    const meta = parseFootnoteMeta(stripFrontmatter(raw));
+    const currentText = meta.notes.get(label) ?? "";
+    const rect = marker.getBoundingClientRect();
+
+    this.floatBar.hide();
+    this.notePopover.open({
+      mode: "edit",
+      anchorRect: rect,
+      initialText: currentText,
+      onSave: async (nextText) => {
+        await this.mutateFile(file, (latestRaw) =>
+          updateFootnoteAnnotation(latestRaw, label, nextText)
+        );
+      },
+      onDelete: async () => {
+        await this.mutateFile(file, (latestRaw) => deleteFootnoteAnnotation(latestRaw, label));
+      },
+      onClose: () => {
+        this.opts.onRefocus?.();
+      },
+    });
+  }
+
+  async deleteFootnoteForMarker(marker: HTMLElement): Promise<void> {
+    const file = this.opts.getFile();
+    if (!file) {
+      new Notice(t("anno.readOnlyNotice"));
+      return;
+    }
+    const raw = await this.opts.plugin.app.vault.cachedRead(file);
+    const label = this.opts.resolveFootnoteLabel(marker, raw);
+    if (!label) return;
+    await this.mutateFile(file, (latestRaw) => deleteFootnoteAnnotation(latestRaw, label));
+  }
+
+  private async mutateWithSelection(
+    sel: ExtractedSelection,
+    transform: (raw: string, match: SourceRangeMatch) => string
+  ): Promise<void> {
+    const file = this.opts.getFile();
+    if (!file) {
+      new Notice(t("anno.readOnlyNotice"));
+      return;
+    }
+
+    let failureReason: "empty" | "not-found" | "cross-block" | null = null;
+    await this.mutateFile(file, (raw) => {
+      const map = buildMarkdownSourceMap(raw);
+      const match = matchSelectionInSource(map, sel.query);
+      if (!match.ok) {
+        failureReason = match.reason;
+        return raw;
+      }
+      void inspectAnnotationState(map, match);
+      return transform(raw, match);
+    });
+
+    if (failureReason === "cross-block") {
+      new Notice(t("anno.crossBlockNotice"));
+      return;
+    }
+    if (failureReason === "not-found") {
+      new Notice(t("anno.notMatchedNotice"));
+      return;
+    }
+
+    this.activeSelection = null;
+    this.floatBar.hide();
+    this.clearBrowserSelection();
+  }
+
+  private async mutateFile(file: TFile, updater: (raw: string) => string): Promise<void> {
+    if (this.mutating) return;
+    this.mutating = true;
+    try {
+      this.opts.onBeforeMutate?.();
+      let changed = false;
+      await this.opts.plugin.app.vault.process(file, (raw) => {
+        const next = updater(raw);
+        changed = next !== raw;
+        return next;
+      });
+      if (changed) {
+        await this.opts.onAfterMutate?.(file);
+      }
+    } finally {
+      this.mutating = false;
+    }
+  }
+
+  private clearBrowserSelection(): void {
+    try {
+      this.win.getSelection()?.removeAllRanges();
+    } catch {
+      // Ignore selection clear failures
+    }
+  }
+
+  private clearSelectionTimer(): void {
+    if (this.selectionTimer !== null) {
+      this.win.clearTimeout(this.selectionTimer);
+      this.selectionTimer = null;
+    }
+  }
+
+  destroy(): void {
+    this.clearSelectionTimer();
+    this.floatBar.hide();
+    this.notePopover.close();
+    this.topBar.destroy();
+  }
+}
+
+interface AttachedReadingView {
+  view: MarkdownView;
+  readingViewEl: HTMLElement;
+  session: AnnotationSession;
+  cleanup: () => void;
+}
+
+/** Resolves a Reading View footnote marker (`.wf-auto-sidenote-toggle` or `sup.footnote-ref`) back to its source label. */
+function resolveReadingViewFootnoteLabel(marker: HTMLElement, rawMarkdown: string): string | null {
+  const sup = marker.matches("sup.footnote-ref")
+    ? marker
+    : marker.previousElementSibling instanceof HTMLElement &&
+        marker.previousElementSibling.matches("sup.footnote-ref")
+      ? marker.previousElementSibling
+      : null;
+  if (!sup) return null;
+
+  const meta = parseFootnoteMeta(stripFrontmatter(rawMarkdown));
+  const resolved = resolveFootnoteFromMeta(extractFootnoteRefDescriptor(sup), meta);
+  return resolved?.key ?? null;
+}
+
+/**
+ * Mounts `AnnotationSession` onto Obsidian's built-in Reading View (`MarkdownView`
+ * in `"preview"` mode), syncing cleanly across tab/mode/window changes.
+ */
+export class ReadingAnnotationController {
+  private readonly attached = new Map<MarkdownView, AttachedReadingView>();
+  private readonly eventRefs: EventRef[] = [];
+  private refreshRaf: number | null = null;
+
+  constructor(private readonly plugin: WaitforitCompanionPlugin) {}
+
+  mount(): void {
+    this.eventRefs.push(
+      this.plugin.app.workspace.on("layout-change", () => this.scheduleRefreshAll()),
+      this.plugin.app.workspace.on("active-leaf-change", () => this.scheduleRefreshAll()),
+      this.plugin.app.workspace.on("file-open", () => this.scheduleRefreshAll())
+    );
+    this.refreshAll();
+  }
+
+  syncEnabled(): void {
+    if (!this.plugin.settings.enableReadingAnnotations) {
+      for (const view of Array.from(this.attached.keys())) {
+        this.detachView(view);
+      }
+      return;
+    }
+    for (const entry of this.attached.values()) {
+      entry.session.syncFromSettings();
+    }
+    this.refreshAll();
+  }
+
+  syncFromSettings(): void {
+    for (const entry of this.attached.values()) {
+      entry.session.syncFromSettings();
+    }
+  }
+
+  toggleActiveToolbar(): boolean {
+    const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || view.getMode() !== "preview") return false;
+    const entry = this.attached.get(view);
+    if (!entry) return false;
+    entry.session.toggleToolbarExpanded();
+    return true;
+  }
+
+  scheduleRefreshAll(): void {
+    if (this.refreshRaf !== null) return;
+    this.refreshRaf = window.requestAnimationFrame(() => {
+      this.refreshRaf = null;
+      this.refreshAll();
+    });
+  }
+
+  refreshAll(): void {
+    if (!this.plugin.settings.enableReadingAnnotations) {
+      for (const view of Array.from(this.attached.keys())) {
+        this.detachView(view);
+      }
+      return;
+    }
+
+    const activePreviewViews = new Set<MarkdownView>();
+    for (const leaf of this.plugin.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view;
+      if (!(view instanceof MarkdownView) || !view.file) continue;
+      if (view.getMode() !== "preview") continue;
+      const readingViewEl = view.contentEl.querySelector<HTMLElement>(".markdown-reading-view");
+      if (!readingViewEl) continue;
+
+      activePreviewViews.add(view);
+      const existing = this.attached.get(view);
+      if (existing && existing.readingViewEl === readingViewEl && readingViewEl.isConnected) {
+        continue;
+      }
+      if (existing) this.detachView(view);
+      this.attachView(view, readingViewEl);
+    }
+
+    for (const view of Array.from(this.attached.keys())) {
+      if (!activePreviewViews.has(view)) {
+        this.detachView(view);
+      }
+    }
+  }
+
+  private attachView(view: MarkdownView, readingViewEl: HTMLElement): void {
+    const win = view.containerEl.win;
+    const doc = win.document;
+    let savedScrollTop: number | null = null;
+
+    const getScroller = () =>
+      readingViewEl.querySelector<HTMLElement>(":scope > .markdown-preview-view");
+    const getSizer = () =>
+      readingViewEl.querySelector<HTMLElement>(".markdown-preview-view > .markdown-preview-sizer");
+
+    const session = new AnnotationSession({
+      plugin: this.plugin,
+      hostEl: readingViewEl,
+      getContentEl: getSizer,
+      getFile: () => view.file,
+      getHint: () => {
+        const scroller = getScroller();
+        if (!scroller) return 0;
+        const max = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+        return Math.max(0, Math.min(1, scroller.scrollTop / max));
+      },
+      resolveFootnoteLabel: resolveReadingViewFootnoteLabel,
+      onBeforeMutate: () => {
+        if (view.file) this.plugin.invalidateSidenotes(view.file.path);
+        const scroller = getScroller();
+        savedScrollTop = scroller ? scroller.scrollTop : null;
+      },
+      onAfterMutate: (mutatedFile) => {
+        this.plugin.invalidateSidenotes(mutatedFile.path);
+        if (savedScrollTop === null) return;
+        const targetTop = savedScrollTop;
+        savedScrollTop = null;
+        win.setTimeout(() => {
+          const scroller = getScroller();
+          if (scroller && Math.abs(scroller.scrollTop - targetTop) > 40 && scroller.scrollTop === 0) {
+            scroller.scrollTop = targetTop;
+          }
+        }, 60);
+      },
+    });
+
+    const onPointerUp = (evt: PointerEvent) => {
+      if (session.contains(evt.target)) return;
+      session.scheduleSelectionEvaluation(true);
+    };
+
+    const onKeyUp = (evt: KeyboardEvent) => {
+      if (evt.shiftKey || evt.key.startsWith("Arrow")) {
+        session.scheduleSelectionEvaluation(false);
+      }
+    };
+
+    const onContextMenu = (evt: MouseEvent) => {
+      session.handleContextMenu(evt);
+    };
+
+    const onScroll = () => {
+      session.hideTransient();
+    };
+
+    const onDocSelectionChange = () => {
+      const sel = win.getSelection();
+      if (!sel || sel.isCollapsed) {
+        session.hideTransient();
+      } else if (!session.isPenMode()) {
+        session.scheduleSelectionEvaluation(false);
+      }
+    };
+
+    const onDocPointerDown = (evt: PointerEvent) => {
+      if (session.contains(evt.target)) return;
+      if (session.isNotePopoverOpen()) {
+        session.notePopover.close();
+      }
+      session.hideTransient();
+    };
+
+    const onDocKeyDown = (evt: KeyboardEvent) => {
+      if (evt.key !== "Escape") return;
+      const activeLeaf = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+      if (activeLeaf !== view) return;
+      if (session.handleEscape()) {
+        evt.preventDefault();
+        evt.stopPropagation();
+      }
+    };
+
+    readingViewEl.addEventListener("pointerup", onPointerUp);
+    readingViewEl.addEventListener("keyup", onKeyUp);
+    readingViewEl.addEventListener("contextmenu", onContextMenu);
+    readingViewEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    doc.addEventListener("selectionchange", onDocSelectionChange);
+    doc.addEventListener("pointerdown", onDocPointerDown, true);
+    doc.addEventListener("keydown", onDocKeyDown, true);
+
+    const cleanup = () => {
+      readingViewEl.removeEventListener("pointerup", onPointerUp);
+      readingViewEl.removeEventListener("keyup", onKeyUp);
+      readingViewEl.removeEventListener("contextmenu", onContextMenu);
+      readingViewEl.removeEventListener("scroll", onScroll, { capture: true });
+      doc.removeEventListener("selectionchange", onDocSelectionChange);
+      doc.removeEventListener("pointerdown", onDocPointerDown, true);
+      doc.removeEventListener("keydown", onDocKeyDown, true);
+      session.destroy();
+    };
+
+    this.attached.set(view, { view, readingViewEl, session, cleanup });
+  }
+
+  private detachView(view: MarkdownView): void {
+    const entry = this.attached.get(view);
+    if (!entry) return;
+    this.attached.delete(view);
+    entry.cleanup();
+  }
+
+  destroy(): void {
+    if (this.refreshRaf !== null) {
+      window.cancelAnimationFrame(this.refreshRaf);
+      this.refreshRaf = null;
+    }
+    for (const ref of this.eventRefs) {
+      this.plugin.app.workspace.offref(ref);
+    }
+    this.eventRefs.length = 0;
+    for (const view of Array.from(this.attached.keys())) {
+      this.detachView(view);
+    }
+  }
+}
