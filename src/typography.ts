@@ -54,21 +54,21 @@ export const CJK_PROSE_PRESET_STACKS: Record<
   Exclude<CjkProseFontPreset, "default" | "custom">,
   string
 > = {
-  "jinshu-song": '"Chill Jinshu Song", "Noto Serif SC", "Songti SC", "STSong"',
-  "noto-serif": '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong"',
+  "jinshu-song": '"Chill Jinshu Song", "Noto Serif SC", "Songti SC", "STSong", "SimSun"',
+  "noto-serif": '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun"',
   songti: '"Songti SC", "STSong", "SimSun"',
-  wenkai: '"LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti"',
+  wenkai: '"LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi"',
   fangsong: '"STFangsong", "FangSong"',
-  sans: '"Sarasa UI SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI"',
+  sans: '"Sarasa UI SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC"',
 };
 
 export const CJK_MARGINALIA_PRESET_STACKS: Record<
   Exclude<CjkMarginaliaFontPreset, "default" | "follow-prose" | "custom">,
   string
 > = {
-  wenkai: '"LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti"',
+  wenkai: '"LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi"',
   fangsong: '"STFangsong", "FangSong"',
-  songti: '"Songti SC", "Noto Serif SC", "STSong"',
+  songti: '"Songti SC", "Noto Serif SC", "STSong", "SimSun"',
 };
 
 export const LATIN_PRESET_KEYS: Array<{ value: LatinFontPreset; labelKey: MessageKey }> = [

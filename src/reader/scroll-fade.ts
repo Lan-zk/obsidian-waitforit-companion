@@ -23,8 +23,8 @@ export class ScrollFadeController {
   private rafId: number | null = null;
 
   private readonly onScrollCapture = (event: Event) => {
-    const target = event.target instanceof HTMLElement ? event.target : null;
-    if (!target) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || typeof target.matches !== "function") return;
     if (!target.matches(".markdown-preview-view, .cm-scroller")) return;
     if (target.closest(NESTED_IGNORE_SELECTOR)) return;
     this.updateScrollContainer(target);

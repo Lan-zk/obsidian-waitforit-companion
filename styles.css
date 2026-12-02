@@ -800,6 +800,7 @@ body.is-mobile .wf-reader-status .clickable-icon {
   transform-origin: var(--wf-pop-origin, top center);
   width: min(360px, calc(100% - 24px));
   max-height: min(44vh, 300px);
+  max-height: min(44dvh, 300px);
   display: flex;
   flex-direction: column;
 }
@@ -818,6 +819,7 @@ body.is-mobile .wf-reader-status .clickable-icon {
   bottom: calc(var(--wf-book-status-height) + env(safe-area-inset-bottom, 0px) + 10px);
   width: auto;
   max-height: 46vh;
+  max-height: 46dvh;
   transform-origin: bottom center;
 }
 
@@ -874,8 +876,12 @@ body.e-ink .wf-reader-fn-pop {
   }
 }
 
-.wf-reader-toc-list {
+.wf-reader-toc-list,
+.wf-toc-list {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 0.35rem 0;
 }
 
@@ -925,6 +931,7 @@ body.e-ink .wf-reader-fn-pop {
 
 .wf-reader-fn-pop-body {
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 0.65rem 0.85rem;
   font-family: var(--wf-font-marginalia, var(--font-text-theme, inherit));
   font-size: 0.88rem;
@@ -1258,6 +1265,7 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="m
   align-items: flex-start;
   gap: 10px;
   max-height: 58vh;
+  max-height: 58dvh;
   overflow-y: auto;
   scrollbar-width: none;
   padding: 12px 10px 12px 6px;
@@ -1339,6 +1347,7 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="m
   top: 50%;
   width: 248px;
   max-height: min(62vh, 440px);
+  max-height: min(62dvh, 440px);
   display: flex;
   flex-direction: column;
   background-color: var(--wf-paper, var(--background-primary, #faf9f6));
