@@ -1,0 +1,327 @@
+/**
+ * Lightweight bilingual localization (English & Simplified Chinese) that follows
+ * Obsidian's active interface language setting automatically.
+ */
+export type Locale = "en" | "zh";
+
+type LanguageProvider = () => string | null | undefined;
+
+const EN_MESSAGES = {
+  // Commands
+  "cmd.toggleFocus": "Toggle focus mode",
+  "cmd.toggleMeadow": "Toggle meadow landscape",
+  "cmd.toggleScrollFade": "Toggle scroll edge fade",
+  "cmd.toggleSidenotes": "Toggle automatic sidenotes",
+  "cmd.toggleBookReader": "Toggle book reader for current note",
+  "cmd.toggleBookToc": "Toggle book reader table of contents",
+  "cmd.searchBookReader": "Search inside book reader",
+  "cmd.toggleBookPageMode": "Toggle book reader single or two-page layout",
+  "cmd.toggleMarkdownToc": "Toggle Markdown table of contents",
+
+  // Actions & menus
+  "action.readAsBook": "Read as a book",
+  "action.returnToNote": "Return to note",
+  "action.searchInBook": "Search in book",
+  "action.toc": "Table of contents",
+  "action.switchToSingle": "Switch to single-page book",
+  "action.switchToDouble": "Switch to two-page spread",
+
+  // Reader UI
+  "reader.titlePrefix": "Book: {name}",
+  "reader.titleFallback": "Book reader",
+  "reader.historyBack": "Previous note in history",
+  "reader.prevPage": "Previous page",
+  "reader.nextPage": "Next page",
+  "reader.openToc": "Open table of contents",
+  "reader.returnShort": "Return",
+  "reader.singleShort": "1P",
+  "reader.doubleShort": "2P",
+  "reader.tocTitle": "Contents",
+  "reader.tocClose": "Close table of contents",
+  "reader.tocEmpty": "No headings in this note.",
+  "reader.tocUntitled": "Untitled section",
+  "reader.tocPin": "Pin table of contents",
+  "reader.tocUnpin": "Unpin table of contents",
+  "reader.tocRailLabel": "Heading navigation rail",
+  "reader.fnTitle": "Note {n}",
+  "reader.fnAria": "Footnote {n}",
+  "reader.fnClose": "Close footnote",
+  "reader.searchLabel": "Search in book",
+  "reader.searchPlaceholder": "Find in note…",
+  "reader.searchAria": "Find in note",
+  "reader.searchPrev": "Previous match",
+  "reader.searchNext": "Next match",
+  "reader.searchClose": "Close search",
+
+  // Font presets & diagnostics
+  "font.latin.default": "Theme default (ET Book)",
+  "font.latin.etBook": "ET Book",
+  "font.latin.palatino": "Palatino / Iowan Old Style",
+  "font.latin.georgia": "Georgia",
+  "font.latin.baskerville": "Baskerville",
+  "font.latin.garamond": "Garamond",
+  "font.latin.sans": "System sans / Inter",
+  "font.cjk.default": "Theme default (Songti book serif)",
+  "font.cjk.jinshuSong": "Chill Jinshu Song / Noto Serif SC",
+  "font.cjk.notoSerif": "Noto Serif SC / Source Han Serif",
+  "font.cjk.songti": "Songti SC / STSong",
+  "font.cjk.wenkai": "LXGW WenKai / Kaiti",
+  "font.cjk.fangsong": "Fangsong",
+  "font.cjk.sans": "PingFang SC / Microsoft YaHei",
+  "font.marg.default": "Theme default (Kaiti marginalia)",
+  "font.marg.followProse": "Follow Chinese prose font",
+  "font.marg.wenkai": "LXGW WenKai / Kaiti",
+  "font.marg.fangsong": "Fangsong",
+  "font.marg.songti": "Songti SC / Noto Serif SC",
+  "font.custom": "Custom local font…",
+  "font.status.detected": "Detected on this device: {name}",
+  "font.status.notDetected": "Not detected by engine ({name}); system fallback will apply if unavailable.",
+
+  // Settings
+  "settings.groupMeadow": "Meadow atmosphere",
+  "settings.enableMeadow.name": "Enable meadow landscape",
+  "settings.enableMeadow.desc": "Render the living WebGL2 grass and stream landscape beneath the paper veil. Automatically pauses under reduced motion or E-Ink mode.",
+  "settings.fpsCap.name": "Frame rate cap",
+  "settings.fpsCap.desc": "Logical animation frame rate limit. Automatically pauses when hidden or under reduced motion.",
+  "settings.fpsCap.24": "24 fps (cinematic default)",
+  "settings.fpsCap.12": "12 fps (battery saver)",
+  "settings.grassDensity.name": "Grass density",
+  "settings.grassDensity.desc": "Relative blade density across the foreground and stream banks.",
+  "settings.windStrength.name": "Wind strength",
+  "settings.windStrength.desc": "Gentle breeze amplitude shared between grass blades and creek ripples.",
+  "settings.enableScrollFade.name": "Scroll edge fade",
+  "settings.enableScrollFade.desc": "Add soft paper veil fades at the top and bottom edges of scrollable notes. Automatically disabled under E-Ink mode.",
+
+  "settings.groupSidenotes": "Tufte sidenotes",
+  "settings.enableSidenotes.name": "Enable automatic sidenotes",
+  "settings.enableSidenotes.desc": "Convert standard Markdown footnotes in reading view into numbered Tufte sidenotes and project compact hints in live preview.",
+  "settings.hideBottomFootnotes.name": "Hide bottom footnotes when floated",
+  "settings.hideBottomFootnotes.desc": "Suppress duplicated definitions at the bottom of the note when converted into sidenotes.",
+
+  "settings.groupTypography": "Bilingual typography",
+  "settings.latinFontPreset.name": "English / Latin font",
+  "settings.latinFontPreset.desc": "Typeface for Latin letters and numerals in notes and book reader, independent from Chinese.",
+  "settings.latinFontCustom.name": "Custom local Latin font",
+  "settings.latinFontCustom.desc": "Comma-separated font family names installed on your computer.",
+  "settings.latinFontCustom.placeholder": "e.g. Charter, Hoefler Text",
+  "settings.cjkFontPreset.name": "Chinese prose font",
+  "settings.cjkFontPreset.desc": "Typeface for Chinese prose in notes and book reader, independent from Latin.",
+  "settings.cjkFontCustom.name": "Custom local Chinese font",
+  "settings.cjkFontCustom.desc": "Comma-separated Chinese font names installed on your computer.",
+  "settings.cjkFontCustom.placeholder": "e.g. FZShuSong-Z01, Noto Serif SC",
+  "settings.marginaliaFontPreset.name": "Marginalia & italic font",
+  "settings.marginaliaFontPreset.desc": "Typeface for Chinese sidenotes, captions, and H2/H3 italic voices.",
+  "settings.marginaliaFontCustom.name": "Custom local marginalia font",
+  "settings.marginaliaFontCustom.desc": "Comma-separated local font names for marginalia.",
+  "settings.marginaliaFontCustom.placeholder": "e.g. LXGW WenKai, Kaiti SC",
+
+  "settings.groupBook": "Book reading",
+  "settings.bookPageMode.name": "Page mode",
+  "settings.bookPageMode.desc": "Auto shows a two-page spread on wide desktop panes and a single page elsewhere.",
+  "settings.bookPageMode.auto": "Auto",
+  "settings.bookPageMode.single": "Always one page",
+  "settings.bookPageMode.double": "Always two pages",
+  "settings.bookFontScale.name": "Font scale",
+  "settings.bookFontScale.desc": "Text size multiplier inside the book reader only.",
+  "settings.bookAnimate.name": "Page-turn animation",
+  "settings.bookAnimate.desc": "Animate page turns. Automatically disabled under reduced motion and E-Ink mode.",
+  "settings.bookPageStyle.name": "Page-turn style",
+  "settings.bookPageStyle.desc": "Presentation style when page-turn animation is active.",
+  "settings.bookPageStyle.curl": "Realistic page curl",
+  "settings.bookPageStyle.cover": "Paper cover slide",
+
+  "settings.groupToc": "Markdown outline",
+  "settings.enableMarkdownToc.name": "Enable left-edge heading rail",
+  "settings.enableMarkdownToc.desc": "Show a quiet left-edge heading rail in Markdown notes that expands on hover without crowding prose or right-side marginalia.",
+} as const;
+
+export type MessageKey = keyof typeof EN_MESSAGES;
+
+const ZH_MESSAGES: Record<MessageKey, string> = {
+  // Commands
+  "cmd.toggleFocus": "切换专注模式",
+  "cmd.toggleMeadow": "切换草地风景画布",
+  "cmd.toggleScrollFade": "切换滚动边缘渐隐",
+  "cmd.toggleSidenotes": "切换自动编号边注",
+  "cmd.toggleBookReader": "切换当前笔记的翻书阅读视图",
+  "cmd.toggleBookToc": "切换翻书阅读器目录",
+  "cmd.searchBookReader": "在翻书阅读器内搜索",
+  "cmd.toggleBookPageMode": "切换翻书单页 / 双页版式",
+  "cmd.toggleMarkdownToc": "切换 Markdown 笔记目录",
+
+  // Actions & menus
+  "action.readAsBook": "以书籍方式阅读",
+  "action.returnToNote": "返回笔记",
+  "action.searchInBook": "在书中搜索",
+  "action.toc": "目录",
+  "action.switchToSingle": "切换为单页书籍",
+  "action.switchToDouble": "切换为双页对开",
+
+  // Reader UI
+  "reader.titlePrefix": "书籍：{name}",
+  "reader.titleFallback": "翻书阅读器",
+  "reader.historyBack": "返回上一篇笔记",
+  "reader.prevPage": "上一页",
+  "reader.nextPage": "下一页",
+  "reader.openToc": "打开目录",
+  "reader.returnShort": "返回",
+  "reader.singleShort": "单页",
+  "reader.doubleShort": "双页",
+  "reader.tocTitle": "目录",
+  "reader.tocClose": "关闭目录",
+  "reader.tocEmpty": "当前笔记暂无标题。",
+  "reader.tocUntitled": "无标题章节",
+  "reader.tocPin": "固定目录",
+  "reader.tocUnpin": "取消固定",
+  "reader.tocRailLabel": "章节刻度导航",
+  "reader.fnTitle": "注 {n}",
+  "reader.fnAria": "脚注 {n}",
+  "reader.fnClose": "关闭脚注",
+  "reader.searchLabel": "在书中搜索",
+  "reader.searchPlaceholder": "在笔记中查找…",
+  "reader.searchAria": "在笔记中查找",
+  "reader.searchPrev": "上一个匹配",
+  "reader.searchNext": "下一个匹配",
+  "reader.searchClose": "关闭搜索",
+
+  // Font presets & diagnostics
+  "font.latin.default": "跟随主题默认（ET Book）",
+  "font.latin.etBook": "ET Book（内置经典书刊）",
+  "font.latin.palatino": "Palatino / Iowan Old Style",
+  "font.latin.georgia": "Georgia",
+  "font.latin.baskerville": "Baskerville",
+  "font.latin.garamond": "Garamond",
+  "font.latin.sans": "系统无衬线 / Inter",
+  "font.cjk.default": "跟随主题默认（书宋正文）",
+  "font.cjk.jinshuSong": "寒蝉锦书宋 / 思源宋体",
+  "font.cjk.notoSerif": "思源宋体（Noto / Source Han Serif）",
+  "font.cjk.songti": "华文宋体 / Songti SC",
+  "font.cjk.wenkai": "霞鹜文楷 / 楷体",
+  "font.cjk.fangsong": "仿宋（STFangsong / FangSong）",
+  "font.cjk.sans": "苹方 / 微软雅黑",
+  "font.marg.default": "跟随主题默认（文楷眉批）",
+  "font.marg.followProse": "跟随中文正文字体",
+  "font.marg.wenkai": "霞鹜文楷 / 楷体",
+  "font.marg.fangsong": "仿宋眉批",
+  "font.marg.songti": "书宋小号边注",
+  "font.custom": "自定义本机字体…",
+  "font.status.detected": "已在本机检测到字体：{name}",
+  "font.status.notDetected": "引擎未检测到「{name}」，若未安装将自动回退默认字体。",
+
+  // Settings
+  "settings.groupMeadow": "草地与纸纱氛围",
+  "settings.enableMeadow.name": "启用草地风景画布",
+  "settings.enableMeadow.desc": "在纸纱下方渲染 WebGL2 草地与溪流风景。减弱动态或墨水屏模式下自动暂停。",
+  "settings.fpsCap.name": "帧率上限",
+  "settings.fpsCap.desc": "逻辑动画帧率限制。窗口隐藏或开启减弱动态时自动暂停。",
+  "settings.fpsCap.24": "24 fps（电影质感默认）",
+  "settings.fpsCap.12": "12 fps（省电模式）",
+  "settings.grassDensity.name": "草叶密度",
+  "settings.grassDensity.desc": "前景与溪岸草叶的相对疏密程度。",
+  "settings.windStrength.name": "微风强度",
+  "settings.windStrength.desc": "草叶摆动与溪面波纹共用的柔和风力。",
+  "settings.enableScrollFade.name": "滚动边缘渐隐",
+  "settings.enableScrollFade.desc": "为可滚动笔记的顶部与底部添加柔和纸纱渐隐。墨水屏模式下自动禁用。",
+
+  "settings.groupSidenotes": "Tufte 自动边注",
+  "settings.enableSidenotes.name": "启用自动编号边注",
+  "settings.enableSidenotes.desc": "在阅读视图将标准 Markdown 脚注转为 Tufte 编号边注，并在实时预览投影轻量旁注。",
+  "settings.hideBottomFootnotes.name": "边注浮出后隐藏文末脚注",
+  "settings.hideBottomFootnotes.desc": "脚注转为边注后，自动隐藏文末重复的脚注定义列表。",
+
+  "settings.groupTypography": "中西文独立字体",
+  "settings.latinFontPreset.name": "英文 / 西文字体",
+  "settings.latinFontPreset.desc": "独立控制笔记与翻书阅读器中拉丁字母与数字的字体，不影响汉字。",
+  "settings.latinFontCustom.name": "自定义本机西文字体",
+  "settings.latinFontCustom.desc": "输入电脑已安装的西文字体名称，多个字体可用逗号分隔。",
+  "settings.latinFontCustom.placeholder": "例如：Charter, Hoefler Text",
+  "settings.cjkFontPreset.name": "中文正文字体",
+  "settings.cjkFontPreset.desc": "独立控制笔记与翻书阅读器中中文正文的字体，不影响西文。",
+  "settings.cjkFontCustom.name": "自定义本机中文字体",
+  "settings.cjkFontCustom.desc": "输入电脑已安装的中文字体名称，多个字体可用逗号分隔。",
+  "settings.cjkFontCustom.placeholder": "例如：方正书宋, 思源宋体",
+  "settings.marginaliaFontPreset.name": "边注与斜体字体",
+  "settings.marginaliaFontPreset.desc": "控制中文边注、图注以及 H2/H3 标题声部的字体。",
+  "settings.marginaliaFontCustom.name": "自定义本机边注字体",
+  "settings.marginaliaFontCustom.desc": "输入电脑已安装的边注字体名称，多个字体可用逗号分隔。",
+  "settings.marginaliaFontCustom.placeholder": "例如：霞鹜文楷, Kaiti SC",
+
+  "settings.groupBook": "翻书阅读视图",
+  "settings.bookPageMode.name": "页面版式",
+  "settings.bookPageMode.desc": "自动模式下在宽屏桌面端显示双页对开，其余窗口显示单页书籍。",
+  "settings.bookPageMode.auto": "自动",
+  "settings.bookPageMode.single": "始终单页（单栏书籍）",
+  "settings.bookPageMode.double": "始终双页（双栏对开）",
+  "settings.bookFontScale.name": "阅读字号倍率",
+  "settings.bookFontScale.desc": "仅作用于翻书阅读器的文字大小倍率。",
+  "settings.bookAnimate.name": "翻页动画",
+  "settings.bookAnimate.desc": "开启翻页过渡动画。系统减弱动态或墨水屏模式下自动关闭。",
+  "settings.bookPageStyle.name": "翻页动效风格",
+  "settings.bookPageStyle.desc": "开启翻页动画时使用的切页质感。",
+  "settings.bookPageStyle.curl": "仿真折角卷页",
+  "settings.bookPageStyle.cover": "纸片覆盖抽页",
+
+  "settings.groupToc": "Markdown 目录导航",
+  "settings.enableMarkdownToc.name": "启用左缘隐墨刻度尺目录",
+  "settings.enableMarkdownToc.desc": "在普通笔记左侧边缘显示极轻章节刻度尺，悬停展开目录卡片并支持跳转，不抢占正文与右侧边注。",
+};
+
+const DICTS: Record<Locale, Record<MessageKey, string>> = {
+  en: EN_MESSAGES,
+  zh: ZH_MESSAGES,
+};
+
+let languageProvider: LanguageProvider | null = null;
+let localeOverride: Locale | null = null;
+
+export function setLanguageProvider(provider: LanguageProvider | null): void {
+  languageProvider = provider;
+}
+
+export function setLocaleOverride(locale: Locale | null): void {
+  localeOverride = locale;
+}
+
+export function resolveLocale(candidates: Array<string | null | undefined>): Locale {
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const norm = raw.trim().toLowerCase();
+    if (!norm) continue;
+    if (norm === "zh" || norm.startsWith("zh-") || norm.startsWith("zh_")) {
+      return "zh";
+    }
+    return "en";
+  }
+  return "en";
+}
+
+export function detectLocale(): Locale {
+  if (localeOverride) return localeOverride;
+  const g = globalThis as {
+    moment?: { locale?: () => string };
+    localStorage?: { getItem?: (key: string) => string | null };
+    navigator?: { language?: string };
+  };
+  let stored: string | null = null;
+  try {
+    stored = g.localStorage?.getItem?.("language") ?? null;
+  } catch {
+    stored = null;
+  }
+  const provided = languageProvider ? languageProvider() : null;
+  const momentLocale = typeof g.moment?.locale === "function" ? g.moment.locale() : null;
+  const navLang = g.navigator?.language ?? null;
+  return resolveLocale([provided, stored, momentLocale, navLang]);
+}
+
+export function t(
+  key: MessageKey,
+  params?: Record<string, string | number>,
+  locale: Locale = detectLocale()
+): string {
+  const template = DICTS[locale][key] ?? DICTS.en[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_match, name: string) =>
+    name in params ? String(params[name]) : ""
+  );
+}

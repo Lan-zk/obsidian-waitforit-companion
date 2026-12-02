@@ -1,16 +1,35 @@
 import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
+import { t } from "./i18n";
 import type WaitforitCompanionPlugin from "./main";
+import {
+  CJK_MARGINALIA_PRESET_KEYS,
+  CJK_PROSE_PRESET_KEYS,
+  LATIN_PRESET_KEYS,
+  checkLocalFontAvailable,
+  type CjkMarginaliaFontPreset,
+  type CjkProseFontPreset,
+  type LatinFontPreset,
+} from "./typography";
 
 export interface WaitforitCompanionSettings {
   enableMeadow: boolean;
   fpsCap: 24 | 12;
   grassDensity: number;
   windStrength: number;
+  enableScrollFade: boolean;
   enableSidenotes: boolean;
   hideBottomFootnotesWhenFloated: boolean;
+  latinFontPreset: LatinFontPreset;
+  latinFontCustom: string;
+  cjkFontPreset: CjkProseFontPreset;
+  cjkFontCustom: string;
+  marginaliaFontPreset: CjkMarginaliaFontPreset;
+  marginaliaFontCustom: string;
   bookPageMode: "auto" | "single" | "double";
   bookFontScale: number;
   bookAnimate: boolean;
+  bookPageStyle: "curl" | "cover";
+  enableMarkdownToc: boolean;
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
@@ -18,12 +37,44 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   fpsCap: 24,
   grassDensity: 1.35,
   windStrength: 1.0,
+  enableScrollFade: true,
   enableSidenotes: true,
   hideBottomFootnotesWhenFloated: true,
+  latinFontPreset: "default",
+  latinFontCustom: "",
+  cjkFontPreset: "default",
+  cjkFontCustom: "",
+  marginaliaFontPreset: "default",
+  marginaliaFontCustom: "",
   bookPageMode: "auto",
   bookFontScale: 1.0,
   bookAnimate: true,
+  bookPageStyle: "curl",
+  enableMarkdownToc: true,
 };
+
+function buildPresetOptions(
+  entries: ReadonlyArray<{ value: string; labelKey: Parameters<typeof t>[0] }>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const item of entries) {
+    out[item.value] = t(item.labelKey);
+  }
+  return out;
+}
+
+function formatCustomFontDesc(
+  baseKey: Parameters<typeof t>[0],
+  customRaw: string
+): string {
+  const base = t(baseKey);
+  const check = checkLocalFontAvailable(customRaw);
+  if (!check) return base;
+  const status = check.available
+    ? t("font.status.detected", { name: check.primaryName })
+    : t("font.status.notDetected", { name: check.primaryName });
+  return `${base} — ${status}`;
+}
 
 export class WaitforitSettingTab extends PluginSettingTab {
   plugin: WaitforitCompanionPlugin;
@@ -36,64 +87,185 @@ export class WaitforitSettingTab extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
       {
-        name: "Enable meadow landscape",
-        desc: "Render the living WebGL2 grass and stream landscape beneath the paper veil.",
-        control: { type: "toggle", key: "enableMeadow" },
-      },
-      {
-        name: "Frame rate cap",
-        desc: "Logical animation frame rate limit. Automatically pauses when hidden or under reduced motion.",
-        control: {
-          type: "dropdown",
-          key: "fpsCap",
-          options: {
-            "24": "24 fps (cinematic default)",
-            "12": "12 fps (battery saver)",
-          },
-        },
-      },
-      {
         type: "group",
-        heading: "Meadow atmosphere",
+        heading: t("settings.groupMeadow"),
         items: [
           {
-            name: "Grass density",
-            desc: "Relative blade density across the foreground and stream banks.",
+            name: t("settings.enableMeadow.name"),
+            desc: t("settings.enableMeadow.desc"),
+            control: { type: "toggle", key: "enableMeadow" },
+          },
+          {
+            name: t("settings.fpsCap.name"),
+            desc: t("settings.fpsCap.desc"),
+            visible: () => this.plugin.settings.enableMeadow,
+            control: {
+              type: "dropdown",
+              key: "fpsCap",
+              options: {
+                "24": t("settings.fpsCap.24"),
+                "12": t("settings.fpsCap.12"),
+              },
+            },
+          },
+          {
+            name: t("settings.grassDensity.name"),
+            desc: t("settings.grassDensity.desc"),
+            visible: () => this.plugin.settings.enableMeadow,
             control: { type: "slider", key: "grassDensity", min: 0.6, max: 2.0, step: 0.05 },
           },
           {
-            name: "Wind strength",
-            desc: "Gentle breeze amplitude shared between grass blades and creek ripples.",
+            name: t("settings.windStrength.name"),
+            desc: t("settings.windStrength.desc"),
+            visible: () => this.plugin.settings.enableMeadow,
             control: { type: "slider", key: "windStrength", min: 0.2, max: 1.8, step: 0.1 },
+          },
+          {
+            name: t("settings.enableScrollFade.name"),
+            desc: t("settings.enableScrollFade.desc"),
+            control: { type: "toggle", key: "enableScrollFade" },
           },
         ],
       },
       {
         type: "group",
-        heading: "Book reading",
+        heading: t("settings.groupSidenotes"),
         items: [
           {
-            name: "Page mode",
-            desc: "Auto shows a two-page spread on wide desktop panes and a single page elsewhere.",
+            name: t("settings.enableSidenotes.name"),
+            desc: t("settings.enableSidenotes.desc"),
+            control: { type: "toggle", key: "enableSidenotes" },
+          },
+          {
+            name: t("settings.hideBottomFootnotes.name"),
+            desc: t("settings.hideBottomFootnotes.desc"),
+            visible: () => this.plugin.settings.enableSidenotes,
+            control: { type: "toggle", key: "hideBottomFootnotesWhenFloated" },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.groupTypography"),
+        items: [
+          {
+            name: t("settings.latinFontPreset.name"),
+            desc: t("settings.latinFontPreset.desc"),
+            control: {
+              type: "dropdown",
+              key: "latinFontPreset",
+              options: buildPresetOptions(LATIN_PRESET_KEYS),
+            },
+          },
+          {
+            name: t("settings.latinFontCustom.name"),
+            desc: formatCustomFontDesc(
+              "settings.latinFontCustom.desc",
+              this.plugin.settings.latinFontCustom
+            ),
+            visible: () => this.plugin.settings.latinFontPreset === "custom",
+            control: {
+              type: "text",
+              key: "latinFontCustom",
+              placeholder: t("settings.latinFontCustom.placeholder"),
+            },
+          },
+          {
+            name: t("settings.cjkFontPreset.name"),
+            desc: t("settings.cjkFontPreset.desc"),
+            control: {
+              type: "dropdown",
+              key: "cjkFontPreset",
+              options: buildPresetOptions(CJK_PROSE_PRESET_KEYS),
+            },
+          },
+          {
+            name: t("settings.cjkFontCustom.name"),
+            desc: formatCustomFontDesc(
+              "settings.cjkFontCustom.desc",
+              this.plugin.settings.cjkFontCustom
+            ),
+            visible: () => this.plugin.settings.cjkFontPreset === "custom",
+            control: {
+              type: "text",
+              key: "cjkFontCustom",
+              placeholder: t("settings.cjkFontCustom.placeholder"),
+            },
+          },
+          {
+            name: t("settings.marginaliaFontPreset.name"),
+            desc: t("settings.marginaliaFontPreset.desc"),
+            control: {
+              type: "dropdown",
+              key: "marginaliaFontPreset",
+              options: buildPresetOptions(CJK_MARGINALIA_PRESET_KEYS),
+            },
+          },
+          {
+            name: t("settings.marginaliaFontCustom.name"),
+            desc: formatCustomFontDesc(
+              "settings.marginaliaFontCustom.desc",
+              this.plugin.settings.marginaliaFontCustom
+            ),
+            visible: () => this.plugin.settings.marginaliaFontPreset === "custom",
+            control: {
+              type: "text",
+              key: "marginaliaFontCustom",
+              placeholder: t("settings.marginaliaFontCustom.placeholder"),
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.groupBook"),
+        items: [
+          {
+            name: t("settings.bookPageMode.name"),
+            desc: t("settings.bookPageMode.desc"),
             control: {
               type: "dropdown",
               key: "bookPageMode",
               options: {
-                auto: "Auto",
-                single: "Always one page",
-                double: "Always two pages",
+                auto: t("settings.bookPageMode.auto"),
+                single: t("settings.bookPageMode.single"),
+                double: t("settings.bookPageMode.double"),
               },
             },
           },
           {
-            name: "Font scale",
-            desc: "Text size multiplier inside the book reader only.",
+            name: t("settings.bookFontScale.name"),
+            desc: t("settings.bookFontScale.desc"),
             control: { type: "slider", key: "bookFontScale", min: 0.7, max: 1.6, step: 0.05 },
           },
           {
-            name: "Page-turn animation",
-            desc: "Animate page turns. Ignored under reduced motion.",
+            name: t("settings.bookAnimate.name"),
+            desc: t("settings.bookAnimate.desc"),
             control: { type: "toggle", key: "bookAnimate" },
+          },
+          {
+            name: t("settings.bookPageStyle.name"),
+            desc: t("settings.bookPageStyle.desc"),
+            visible: () => this.plugin.settings.bookAnimate,
+            control: {
+              type: "dropdown",
+              key: "bookPageStyle",
+              options: {
+                curl: t("settings.bookPageStyle.curl"),
+                cover: t("settings.bookPageStyle.cover"),
+              },
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.groupToc"),
+        items: [
+          {
+            name: t("settings.enableMarkdownToc.name"),
+            desc: t("settings.enableMarkdownToc.desc"),
+            control: { type: "toggle", key: "enableMarkdownToc" },
           },
         ],
       },
@@ -101,13 +273,54 @@ export class WaitforitSettingTab extends PluginSettingTab {
   }
 
   getControlValue(key: string): unknown {
-    const value = super.getControlValue(key);
-    return key === "fpsCap" || key === "bookPageMode" ? String(value) : value;
+    const record = this.plugin.settings as unknown as Record<string, unknown>;
+    const value = record[key];
+    return key === "fpsCap" ||
+      key === "bookPageMode" ||
+      key === "bookPageStyle" ||
+      key === "latinFontPreset" ||
+      key === "cjkFontPreset" ||
+      key === "marginaliaFontPreset"
+      ? String(value)
+      : value;
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    await super.setControlValue(key, key === "fpsCap" ? Number(value) : value);
-    this.plugin.syncMeadow(key === "grassDensity" || key === "windStrength");
+    const normalized = key === "fpsCap" ? Number(value) : value;
+    (this.plugin.settings as unknown as Record<string, unknown>)[key] = normalized;
+    await this.plugin.saveSettings();
+    if (key === "enableMeadow" || key === "fpsCap" || key === "grassDensity" || key === "windStrength") {
+      this.plugin.syncMeadow(key === "grassDensity" || key === "windStrength");
+    }
+    if (key === "enableScrollFade") this.plugin.syncScrollFade();
+    if (key === "enableSidenotes" || key === "hideBottomFootnotesWhenFloated") {
+      this.plugin.syncSidenotes();
+      this.plugin.syncLpFootnotes();
+    }
+    if (
+      key === "latinFontPreset" ||
+      key === "latinFontCustom" ||
+      key === "cjkFontPreset" ||
+      key === "cjkFontCustom" ||
+      key === "marginaliaFontPreset" ||
+      key === "marginaliaFontCustom"
+    ) {
+      this.plugin.syncTypography();
+      this.plugin.syncBookReader();
+    }
+    if (key === "enableMarkdownToc") {
+      this.plugin.syncMarkdownToc();
+    }
     if (key.startsWith("book")) this.plugin.syncBookReader();
+    if (
+      key === "enableMeadow" ||
+      key === "enableSidenotes" ||
+      key === "bookAnimate" ||
+      key === "latinFontPreset" ||
+      key === "cjkFontPreset" ||
+      key === "marginaliaFontPreset"
+    ) {
+      this.refreshDomState();
+    }
   }
 }
