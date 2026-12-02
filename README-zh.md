@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/logo-light.svg">
+  <img alt="Waitforit Companion 徽章" src="./assets/logo-light.svg" width="96">
+</picture>
+
 # Waitforit Companion
 
 **[Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) 主题官方伴侣插件 —— 提供分栏翻书阅读器、波浪刻度目录、PDF 级划词批注、自动 Tufte 边注、双语字体预设与 24 fps WebGL2 昼夜草地底景。**

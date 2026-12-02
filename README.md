@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/logo-light.svg">
+  <img alt="Waitforit Companion Emblem" src="./assets/logo-light.svg" width="96">
+</picture>
+
 # Waitforit Companion
 
 **Companion Obsidian plugin for the [Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) theme — bringing a paginated Book Reader, wave ink-rail outline, PDF-style reading annotations, automatic Tufte sidenotes, bilingual typography presets, and a 24 fps WebGL2 Meadow.**
