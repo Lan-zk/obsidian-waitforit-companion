@@ -33,6 +33,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private markdownToc: MarkdownTocController | null = null;
   private readingAnnotations: ReadingAnnotationController | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
+  private readonly injectedAnnotationActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly actionElements = new Set<HTMLElement>();
   private layoutRate = 0;
   private persistedLayoutRate = 0;
@@ -300,6 +301,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   syncReadingAnnotations(): void {
     this.readingAnnotations?.syncEnabled();
     this.syncBookReader();
+    this.syncMarkdownHeaderActions();
   }
 
   invalidateSidenotes(filePath: string): void {
@@ -312,9 +314,10 @@ export default class WaitforitCompanionPlugin extends Plugin {
       const view = leaf.view;
       if (view instanceof BookReaderView) view.syncAnnotationSettings();
     }
+    this.syncMarkdownHeaderActions();
   }
 
-  private syncMarkdownHeaderActions(): void {
+  syncMarkdownHeaderActions(): void {
     for (const btn of Array.from(this.actionElements)) {
       if (!btn.isConnected) {
         this.actionElements.delete(btn);
@@ -324,21 +327,44 @@ export default class WaitforitCompanionPlugin extends Plugin {
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
       if (!(view instanceof MarkdownView) || !view.file) continue;
-      const existing = this.injectedHeaderActions.get(view);
-      if (existing && existing.isConnected) continue;
 
-      const btn = view.addAction("book-open-text", t("action.readAsBook"), () => {
-        if (view.file) {
-          void this.openBookReader(view.file);
-        }
-      });
-      btn.classList.add("wf-open-book-action");
-      const actionsContainer = btn.parentElement;
-      if (actionsContainer && actionsContainer.firstElementChild !== btn) {
-        actionsContainer.prepend(btn);
+      let bookBtn = this.injectedHeaderActions.get(view);
+      if (!bookBtn || !bookBtn.isConnected) {
+        bookBtn = view.addAction("book-open-text", t("action.readAsBook"), () => {
+          if (view.file) {
+            void this.openBookReader(view.file);
+          }
+        });
+        bookBtn.classList.add("wf-open-book-action");
+        this.injectedHeaderActions.set(view, bookBtn);
+        this.actionElements.add(bookBtn);
       }
-      this.injectedHeaderActions.set(view, btn);
-      this.actionElements.add(btn);
+
+      let annBtn = this.injectedAnnotationActions.get(view);
+      if (!annBtn || !annBtn.isConnected) {
+        annBtn = view.addAction("highlighter", t("action.annotationToolbar"), () => {
+          this.readingAnnotations?.toggleToolbarForView(view);
+        });
+        annBtn.classList.add("wf-annotation-action");
+        this.injectedAnnotationActions.set(view, annBtn);
+        this.actionElements.add(annBtn);
+      }
+
+      const actionsContainer = bookBtn.parentElement;
+      if (actionsContainer) {
+        if (actionsContainer.firstElementChild !== bookBtn) {
+          actionsContainer.prepend(bookBtn);
+        }
+        if (bookBtn.nextElementSibling !== annBtn) {
+          bookBtn.after(annBtn);
+        }
+      }
+
+      const showAnn = this.settings.enableReadingAnnotations && view.getMode() === "preview";
+      annBtn.hidden = !showAnn;
+      const activeAnn = showAnn && (this.readingAnnotations?.isToolbarActive(view) ?? false);
+      annBtn.classList.toggle("is-active", activeAnn);
+      annBtn.setAttribute("aria-pressed", activeAnn ? "true" : "false");
     }
   }
 

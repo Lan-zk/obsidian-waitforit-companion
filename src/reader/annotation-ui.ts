@@ -46,7 +46,6 @@ const SKIP_TEXT_SELECTOR = [
   ".markdown-embed",
   ".internal-embed",
   ".wf-anno-topbar",
-  ".wf-anno-collapse-tab",
   ".wf-anno-float",
   ".wf-anno-note-pop",
   "script",
@@ -374,7 +373,6 @@ function createSwatchStrip(
         type: "button",
         "data-color": color,
         "aria-label": t(COLOR_LABEL_KEYS[color]),
-        title: t(COLOR_LABEL_KEYS[color]),
       },
     });
     btn.createSpan({ cls: "wf-anno-swatch-dot" });
@@ -392,11 +390,11 @@ export interface AnnotationTopBarCallbacks {
   onToggleExpand: (expanded: boolean) => void;
   onModeChange: (mode: ReaderToolMode) => void;
   onBrushColorChange: (color: HighlightColor) => void;
+  onStateChange?: (state: { enabled: boolean; expanded: boolean; mode: ReaderToolMode }) => void;
 }
 
 /** Collapsible top annotation brush bar shared by BookReaderView and Reading View. */
 export class AnnotationTopBar {
-  private readonly collapseTabEl: HTMLButtonElement;
   private readonly barEl: HTMLDivElement;
   private readonly modeButtons = new Map<ReaderToolMode, HTMLButtonElement>();
   private readonly swatchButtons: Map<HighlightColor, HTMLButtonElement>;
@@ -414,23 +412,6 @@ export class AnnotationTopBar {
     this.enabled = initial.enabled ?? true;
     this.expanded = initial.expanded ?? false;
     this.brushColor = initial.brushColor ?? "yellow";
-
-    this.collapseTabEl = hostEl.createEl("button", {
-      cls: "wf-anno-collapse-tab",
-      attr: {
-        type: "button",
-        "aria-label": t("anno.toolsExpand"),
-        title: t("anno.toolsExpand"),
-      },
-    });
-    const tabIcon = this.collapseTabEl.createSpan();
-    setIcon(tabIcon, "highlighter");
-    this.collapseTabEl.createSpan({ text: t("anno.toolsToggle") });
-    this.collapseTabEl.addEventListener("mousedown", (evt) => evt.preventDefault());
-    this.collapseTabEl.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      this.setExpanded(true, true);
-    });
 
     this.barEl = hostEl.createDiv({
       cls: "wf-anno-topbar",
@@ -451,7 +432,6 @@ export class AnnotationTopBar {
         attr: {
           type: "button",
           "aria-label": t(item.label),
-          title: t(item.label),
         },
       });
       const iconEl = btn.createSpan();
@@ -479,7 +459,6 @@ export class AnnotationTopBar {
       attr: {
         type: "button",
         "aria-label": t("anno.toolsCollapse"),
-        title: t("anno.toolsCollapse"),
       },
     });
     setIcon(collapseBtn, "chevron-up");
@@ -505,10 +484,7 @@ export class AnnotationTopBar {
   }
 
   contains(target: EventTarget | null): boolean {
-    return (
-      target instanceof Node &&
-      (this.barEl.contains(target) || this.collapseTabEl.contains(target))
-    );
+    return target instanceof Node && this.barEl.contains(target);
   }
 
   setEnabled(enabled: boolean): void {
@@ -540,7 +516,6 @@ export class AnnotationTopBar {
   }
 
   private syncDom(): void {
-    this.collapseTabEl.hidden = !this.enabled || this.expanded;
     this.barEl.hidden = !this.enabled || !this.expanded;
     this.hostEl.classList.toggle("wf-pen-active", this.enabled && this.mode !== "browse");
     for (const [m, btn] of this.modeButtons.entries()) {
@@ -553,11 +528,15 @@ export class AnnotationTopBar {
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     }
+    this.callbacks.onStateChange?.({
+      enabled: this.enabled,
+      expanded: this.expanded,
+      mode: this.mode,
+    });
   }
 
   destroy(): void {
     this.hostEl.classList.remove("wf-pen-active");
-    this.collapseTabEl.remove();
     this.barEl.remove();
   }
 }
@@ -597,7 +576,7 @@ export class AnnotationFloatBar {
 
     const copyBtn = bar.createEl("button", {
       cls: "wf-anno-btn",
-      attr: { type: "button", "aria-label": t("anno.copy"), title: t("anno.copy") },
+      attr: { type: "button", "aria-label": t("anno.copy") },
     });
     setIcon(copyBtn, "copy");
     copyBtn.addEventListener("mousedown", (evt) => evt.preventDefault());
@@ -614,7 +593,7 @@ export class AnnotationFloatBar {
 
     const underlineBtn = bar.createEl("button", {
       cls: `wf-anno-btn${selection.domHasUnderline ? " is-active" : ""}`,
-      attr: { type: "button", "aria-label": t("anno.underline"), title: t("anno.underline") },
+      attr: { type: "button", "aria-label": t("anno.underline") },
     });
     setIcon(underlineBtn, "underline");
     underlineBtn.addEventListener("mousedown", (evt) => evt.preventDefault());
@@ -625,7 +604,7 @@ export class AnnotationFloatBar {
 
     const noteBtn = bar.createEl("button", {
       cls: "wf-anno-btn",
-      attr: { type: "button", "aria-label": t("anno.annotate"), title: t("anno.annotate") },
+      attr: { type: "button", "aria-label": t("anno.annotate") },
     });
     setIcon(noteBtn, "message-square-plus");
     noteBtn.addEventListener("mousedown", (evt) => evt.preventDefault());
@@ -637,7 +616,7 @@ export class AnnotationFloatBar {
     if (selection.domHighlightColor !== null || selection.domHasUnderline) {
       const clearBtn = bar.createEl("button", {
         cls: "wf-anno-btn",
-        attr: { type: "button", "aria-label": t("anno.clearFormat"), title: t("anno.clearFormat") },
+        attr: { type: "button", "aria-label": t("anno.clearFormat") },
       });
       setIcon(clearBtn, "eraser");
       clearBtn.addEventListener("mousedown", (evt) => evt.preventDefault());

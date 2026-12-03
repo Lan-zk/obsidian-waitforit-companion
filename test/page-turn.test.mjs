@@ -127,5 +127,58 @@ test("computeCurlGeometry maintains exact seam and rest alignment in both direct
 
   assert.equal(easePageCurl(0), 0);
   assert.equal(easePageCurl(1), 1);
-  assert.ok(easePageCurl(0.5) > 0.7);
+  assert.ok(easePageCurl(0.1) < 0.08, `Expected gentle start, got ${easePageCurl(0.1)}`);
+  assert.ok(easePageCurl(0.5) > 0.45 && easePageCurl(0.5) < 0.65);
+  let prev = -1;
+  for (let i = 0; i <= 20; i += 1) {
+    const v = easePageCurl(i / 20);
+    assert.ok(v >= prev, "easePageCurl must be monotonically non-decreasing");
+    prev = v;
+  }
+});
+
+test("WheelTurnDetector turns once per macOS trackpad inertia swipe", async () => {
+  const { WheelTurnDetector } = await loadPageTurn();
+  const det = new WheelTurnDetector();
+
+  let turns = 0;
+  let now = 1000;
+  // Active flick + 900ms inertia tail with jitter and a 140ms tail gap
+  const deltas = [18, 32, 40, 26, 16, 9, 4, 9, 3, 2, 1, 5, 2, 1];
+  for (let i = 0; i < deltas.length; i += 1) {
+    now += i === deltas.length - 3 ? 140 : 16;
+    const dir = det.feed({ deltaX: deltas[i], deltaY: 0, deltaMode: 0, now });
+    if (dir !== 0) {
+      assert.equal(dir, 1);
+      turns += 1;
+    }
+  }
+  assert.equal(turns, 1, "Single macOS inertia swipe must produce exactly 1 turn");
+
+  // Second distinct swipe after 300ms silence
+  now += 300;
+  const second = det.feed({ deltaX: 35, deltaY: 0, deltaMode: 0, now });
+  assert.equal(second, 1);
+
+  // Opposite-direction reversal after 220ms
+  now += 220;
+  const rev = det.feed({ deltaX: -32, deltaY: 0, deltaMode: 0, now });
+  assert.equal(rev, -1);
+});
+
+test("WheelTurnDetector ignores micro-brushes and handles discrete mouse wheel notches", async () => {
+  const { WheelTurnDetector } = await loadPageTurn();
+  const det = new WheelTurnDetector();
+
+  let now = 5000;
+  for (const d of [2, 3, 2]) {
+    now += 16;
+    assert.equal(det.feed({ deltaX: d, deltaY: 0, deltaMode: 0, now }), 0);
+  }
+
+  det.reset();
+  now = 10000;
+  assert.equal(det.feed({ deltaX: 0, deltaY: 100, deltaMode: 0, now }), 1);
+  now += 320;
+  assert.equal(det.feed({ deltaX: 0, deltaY: 100, deltaMode: 0, now }), 1);
 });

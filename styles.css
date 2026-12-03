@@ -237,6 +237,11 @@ body.e-ink .wf-companion-scene {
  * Book reader — fixed-size pages laid out as CSS columns, clipped at .wf-reader-stage
  * and flipped horizontally via GPU-composited translateX(--wf-page-offset).
  */
+.workspace-leaf-content[data-type="waitforit-book-reader"] > .view-header .view-header-title-container {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .workspace-leaf-content[data-type="waitforit-book-reader"] > .view-content,
 .wf-book-reader-pane > .view-content,
 body.is-mobile .workspace-leaf-content[data-type="waitforit-book-reader"] > .view-content,
@@ -285,10 +290,6 @@ body.is-mobile.is-floating-nav .wf-reader-viewport {
   position: relative;
   /* Crucial: clip overflowing columns on the stationary stage, never on the translated content */
   overflow: hidden;
-}
-
-.wf-reader-stage.wf-turn-surface {
-  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
 }
 
 body.e-ink .wf-reader-stage.wf-single {
@@ -361,7 +362,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   --h5-size: 0.94em;
   --h6-size: 0.88em;
   transform: translateX(var(--wf-page-offset, 0px));
-  transition: transform 180ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform 320ms cubic-bezier(0.32, 0.04, 0.22, 1);
 }
 
 .wf-reader-content :is(button, .wf-reader-fn, .copy-code-button) {
@@ -378,6 +379,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   transition: none;
   pointer-events: none;
   user-select: none;
+  backface-visibility: hidden;
 }
 
 /* Plan 1: StPageFlip-inspired corner curl overlay */
@@ -387,6 +389,54 @@ body.e-ink .wf-reader-stage.wf-two::before {
   z-index: 10;
   pointer-events: none;
   overflow: hidden;
+}
+
+.wf-curl-layer.is-spread::before,
+.wf-cover-layer.is-spread::before {
+  content: "";
+  position: absolute;
+  top: 1.5rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 24px;
+  z-index: 2;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(25 24 22 / 0.045) 50%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.theme-dark .wf-curl-layer.is-spread::before,
+.theme-dark .wf-cover-layer.is-spread::before {
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.24) 50%,
+    transparent
+  );
+}
+
+.wf-curl-layer.is-spread::after,
+.wf-cover-layer.is-spread::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 1px;
+  z-index: 2;
+  transform: translateX(-0.5px);
+  background: var(--background-modifier-border);
+  pointer-events: none;
+}
+
+body.e-ink .wf-curl-layer.is-spread::before,
+body.e-ink .wf-cover-layer.is-spread::before {
+  display: none;
 }
 
 .wf-curl-underlay {
@@ -420,7 +470,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 2;
+  z-index: 3;
   overflow: hidden;
   background-color: var(--wf-paper, var(--background-primary, #faf9f6));
   clip-path: var(--wf-curl-clip, none);
@@ -433,7 +483,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 3;
+  z-index: 4;
   width: 44px;
   height: var(--wf-curl-shadow-span, 1400px);
   transform-origin: 0 0;
@@ -461,7 +511,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 4;
+  z-index: 5;
   width: var(--wf-curl-width, 50%);
   height: var(--wf-curl-height, 100%);
   overflow: hidden;
@@ -480,6 +530,7 @@ body.e-ink .wf-reader-stage.wf-two::before {
   inset: 0;
   z-index: 3;
   border: 1px solid color-mix(in oklch, var(--wf-ink, #191816) 8%, transparent);
+  opacity: var(--wf-curl-edge-opacity, 0);
   pointer-events: none;
 }
 
@@ -1764,7 +1815,6 @@ body.e-ink .wf-md-toc-preview {
 
 @media print {
   .wf-md-toc-host,
-  .wf-anno-collapse-tab,
   .wf-anno-topbar,
   .wf-anno-float,
   .wf-anno-note-pop {
@@ -1772,7 +1822,7 @@ body.e-ink .wf-md-toc-preview {
   }
 }
 
-/* Reading Annotations: Collapsible Top Brush Bar, Selection Float Bar & Inline Note Popover */
+/* Reading Annotations: Top Brush Bar, Selection Float Bar & Inline Note Popover */
 :where(.workspace-leaf-content[data-type="markdown"] .markdown-reading-view) {
   position: relative;
 }
@@ -1784,48 +1834,13 @@ body.e-ink .wf-md-toc-preview {
   text-underline-offset: 0.22em;
 }
 
-.workspace-leaf-content button.wf-anno-collapse-tab {
-  position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 24;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.22rem 0.5rem;
-  height: 28px;
-  background-color: var(--modal-background, var(--background-primary, #faf9f6));
-  color: var(--text-muted);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 0;
-  box-shadow: var(--wf-menu-shadow, 0 4px 16px rgb(25 24 22 / 0.08));
-  font-family: var(--font-interface-theme, var(--font-interface));
-  font-size: 0.74rem;
-  cursor: pointer;
-  user-select: none;
-  opacity: 0.62;
-  transition:
-    opacity 160ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    color 160ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-.workspace-leaf-content button.wf-anno-collapse-tab:hover,
-.workspace-leaf-content button.wf-anno-collapse-tab:focus-visible {
-  opacity: 1;
-  color: var(--text-normal);
-  background-color: var(--modal-background, var(--background-primary, #faf9f6));
-  box-shadow: var(--wf-menu-shadow, 0 4px 16px rgb(25 24 22 / 0.08));
-}
-
-.workspace-leaf-content button.wf-anno-collapse-tab[hidden],
-.wf-anno-collapse-tab[hidden],
-.wf-reader-viewport.wf-search-open button.wf-anno-collapse-tab {
+.clickable-icon.wf-annotation-action[hidden] {
   display: none;
 }
 
-.wf-anno-collapse-tab svg {
-  width: 13px;
-  height: 13px;
+.clickable-icon.wf-annotation-action.is-active {
+  color: var(--wf-ink, var(--text-normal));
+  background-color: var(--background-modifier-hover);
 }
 
 .wf-anno-topbar {
@@ -2208,7 +2223,7 @@ body.is-mobile .wf-anno-note-input {
   box-shadow: none;
 }
 
-body.e-ink :is(.wf-anno-collapse-tab, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop) {
+body.e-ink :is(.wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop) {
   box-shadow: none;
   border-color: var(--wf-ink, var(--text-normal));
 }

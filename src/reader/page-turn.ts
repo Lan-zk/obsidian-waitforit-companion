@@ -52,6 +52,7 @@ export interface PageTurnOptions {
   direction: -1 | 1;
   isSpread: boolean;
   stageWidth: number;
+  stageHeight?: number;
   pageWidth: number;
   pageHeight: number;
   pageStride: number;
@@ -65,16 +66,107 @@ export interface InteractiveCurlOptions extends Omit<PageTurnOptions, "turnStyle
   corner: CurlCorner;
 }
 
-/** Snappy release curve with a gentle physical land. */
+/** Gentle, tactile book-page S-curve with zero start/end velocity. */
 export function easePageCurl(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  const smooth = x * x * x * (x * (x * 6 - 15) + 10);
+  const skewed = Math.pow(x, 0.88);
+  const glide = skewed * skewed * (3 - 2 * skewed);
+  return smooth * 0.45 + glide * 0.55;
+}
+
+/** Smooth cubic ease-out for interactive cancel / finish continuation. */
+function easeOutQuad(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - clamped, 3);
 }
 
-/** Smooth ease for interactive cancel / finish continuation. */
-function easeOutQuad(t: number): number {
-  const clamped = Math.max(0, Math.min(1, t));
-  return 1 - (1 - clamped) * (1 - clamped);
+/**
+ * Filters macOS trackpad inertia tails and discrete mouse wheel clicks so each
+ * physical swipe produces at most one page turn.
+ */
+export class WheelTurnDetector {
+  private gestureLocked = false;
+  private lastTurnAt = 0;
+  private lastTurnDir: -1 | 0 | 1 = 0;
+  private lastPacketAt = 0;
+  private accumDelta = 0;
+  private accumDir: -1 | 0 | 1 = 0;
+  private tailMinDelta = Infinity;
+
+  reset(): void {
+    this.gestureLocked = false;
+    this.lastTurnAt = 0;
+    this.lastTurnDir = 0;
+    this.lastPacketAt = 0;
+    this.accumDelta = 0;
+    this.accumDir = 0;
+    this.tailMinDelta = Infinity;
+  }
+
+  feed(sample: { deltaX: number; deltaY: number; deltaMode?: number; now: number }): -1 | 0 | 1 {
+    const mode = sample.deltaMode ?? 0;
+    const scale = mode === 1 ? 24 : mode === 2 ? 100 : 1;
+    const dx = sample.deltaX * scale;
+    const dy = sample.deltaY * scale;
+    const dominant = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+    if (dominant === 0) return 0;
+
+    const now = sample.now;
+    const gap = this.lastPacketAt > 0 ? now - this.lastPacketAt : Infinity;
+    const sinceTurn = this.lastTurnAt > 0 ? now - this.lastTurnAt : Infinity;
+    const dir: -1 | 1 = dominant > 0 ? 1 : -1;
+    const mag = Math.abs(dominant);
+
+    // Always advance packet timestamp, including low-magnitude inertia tail packets.
+    this.lastPacketAt = now;
+
+    const isDiscrete =
+      mode !== 0 ||
+      (sample.deltaX === 0 &&
+        Math.abs(sample.deltaY) >= 50 &&
+        Number.isInteger(sample.deltaY) &&
+        sample.deltaY % 10 === 0);
+
+    if (this.gestureLocked) {
+      const shouldUnlock =
+        gap >= 260 ||
+        (dir !== this.lastTurnDir && sinceTurn >= 180 && mag >= 6) ||
+        (isDiscrete && sinceTurn >= 280) ||
+        (sinceTurn >= 520 &&
+          this.tailMinDelta <= 8 &&
+          mag >= 30 &&
+          mag >= Math.max(24, this.tailMinDelta * 4));
+
+      if (!shouldUnlock) {
+        this.tailMinDelta = Math.min(this.tailMinDelta, mag);
+        return 0;
+      }
+
+      this.gestureLocked = false;
+      this.accumDelta = 0;
+      this.accumDir = 0;
+    }
+
+    if (gap >= 160 || dir !== this.accumDir) {
+      this.accumDelta = 0;
+      this.accumDir = dir;
+    }
+
+    this.accumDelta += dominant;
+    const threshold = isDiscrete ? 24 : 28;
+    if (Math.abs(this.accumDelta) >= threshold && sinceTurn >= 180) {
+      this.gestureLocked = true;
+      this.lastTurnAt = now;
+      this.lastTurnDir = dir;
+      this.accumDelta = 0;
+      this.accumDir = 0;
+      this.tailMinDelta = mag;
+      return dir;
+    }
+
+    return 0;
+  }
 }
 
 /**
@@ -446,12 +538,17 @@ export class PageTurnController {
       0.18,
       Math.min(1, Math.hypot(targetTip.x - currentTip.x, targetTip.y - currentTip.y) / Math.max(1, 2 * W))
     );
-    const durationMs = Math.round((commit ? 240 : 180) * remainRatio + 60);
+    const durationMs = Math.round((commit ? 320 : 240) * remainRatio + 90);
     const startTip = { ...currentTip };
-    const startTime = session.win.performance.now();
+    let startTime: number | null = null;
 
     const step = (now: number) => {
       if (this.curlSession !== session) return;
+      if (startTime === null) {
+        startTime = now;
+        session.rafId = session.win.requestAnimationFrame(step);
+        return;
+      }
       const rawT = Math.min(1, (now - startTime) / durationMs);
       const e = easeOutQuad(rawT);
       const nextTip: Point2D = {
@@ -462,8 +559,11 @@ export class PageTurnController {
       if (rawT < 1) {
         session.rafId = session.win.requestAnimationFrame(step);
       } else {
-        session.rafId = null;
-        this.cancel();
+        session.rafId = session.win.requestAnimationFrame(() => {
+          if (this.curlSession !== session) return;
+          session.rafId = null;
+          this.cancel();
+        });
       }
     };
 
@@ -494,15 +594,20 @@ export class PageTurnController {
     const { sheetWidth: W, sheetHeight: H, direction, anchorY, isSingleReverse } = session;
     const startX = isSingleReverse ? -W : direction > 0 ? W : 0;
     const endX = isSingleReverse ? W : direction > 0 ? -W : 2 * W;
-    const liftAmp = Math.min(H * 0.14, W * 0.22);
-    const durationMs = opts.isSpread ? 460 : 390;
-    const startTime = win.performance.now();
+    const liftAmp = Math.min(H * 0.11, W * 0.18);
+    const durationMs = opts.isSpread ? 620 : 520;
+    let startTime: number | null = null;
 
     const step = (now: number) => {
       if (this.curlSession !== session) return;
+      if (startTime === null) {
+        startTime = now;
+        session.rafId = win.requestAnimationFrame(step);
+        return;
+      }
       const rawT = Math.min(1, (now - startTime) / durationMs);
       const e = easePageCurl(rawT);
-      const lift = Math.sin(Math.PI * e) * liftAmp;
+      const lift = Math.pow(Math.sin(Math.PI * e), 1.15) * liftAmp;
       const y = anchorY === 0 ? lift : H - lift;
       this.applyCurlFrame(session, {
         x: startX + (endX - startX) * e,
@@ -511,8 +616,11 @@ export class PageTurnController {
       if (rawT < 1) {
         session.rafId = win.requestAnimationFrame(step);
       } else {
-        session.rafId = null;
-        this.cancel();
+        session.rafId = win.requestAnimationFrame(() => {
+          if (this.curlSession !== session) return;
+          session.rafId = null;
+          this.cancel();
+        });
       }
     };
 
@@ -545,7 +653,7 @@ export class PageTurnController {
     const oldSource = oldSnapshot ?? sourceContent;
     const halfWidth = stageWidth / 2;
     const sheetWidth = isSpread ? halfWidth : stageWidth;
-    const sheetHeight = pageHeight;
+    const sheetHeight = Math.max(1, opts.stageHeight ?? (stage.clientHeight || pageHeight));
     const sheetOffsetX = isSpread && direction > 0 ? halfWidth : 0;
     const anchorY = corner === "top" ? 0 : sheetHeight;
     const isSingleReverse = !isSpread && direction < 0;
@@ -718,6 +826,7 @@ export class PageTurnController {
         "--wf-curl-transform": `translate(${bx.toFixed(2)}px, ${by.toFixed(2)}px) rotate(${geom.backAngleRad.toFixed(5)}rad)`,
         "--wf-curl-clip": polygonToCss(geom.polyBackUv),
         "--wf-curl-opacity": "1",
+        "--wf-curl-edge-opacity": Math.min(1, geom.shadowIntensity * 1.35).toFixed(3),
       });
 
       const creaseSpan = Math.hypot(session.sheetWidth, session.sheetHeight) * 2.2;
@@ -729,6 +838,7 @@ export class PageTurnController {
     } else {
       session.backPage.setCssProps({
         "--wf-curl-opacity": "0",
+        "--wf-curl-edge-opacity": "0",
         "--wf-curl-clip": "polygon(0px 0px, 0px 0px, 0px 0px)",
       });
       session.backSheen.setCssProps({
@@ -770,7 +880,7 @@ export class PageTurnController {
     const slicePad = isSpread ? 0 : singlePad;
 
     const layer = stage.createDiv({
-      cls: `wf-cover-layer ${direction > 0 ? "dir-next" : "dir-prev"}`,
+      cls: `wf-cover-layer ${isSpread ? "is-spread " : ""}${direction > 0 ? "dir-next" : "dir-prev"}`,
       attr: { "aria-hidden": "true" },
     });
 
@@ -790,15 +900,15 @@ export class PageTurnController {
         slicePad
       )
     );
-    sheet.createDiv({ cls: "wf-cover-edge-shadow" });
+    const edgeShadow = sheet.createDiv({ cls: "wf-cover-edge-shadow" });
 
     this.layerEl = layer;
     this.finishCb = onFinish ?? null;
 
-    const durationMs = isSpread ? 280 : 250;
+    const durationMs = isSpread ? 440 : 380;
     const timing: KeyframeAnimationOptions = {
       duration: durationMs,
-      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      easing: "cubic-bezier(0.32, 0.04, 0.22, 1)",
       fill: "forwards",
     };
 
@@ -815,22 +925,38 @@ export class PageTurnController {
 
     const dimKeyframes: Keyframe[] =
       direction > 0
-        ? [{ opacity: 0.16 }, { opacity: 0 }]
-        : [{ opacity: 0 }, { opacity: 0.16 }];
+        ? [{ opacity: 0.14 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 0.14 }];
+
+    const edgeKeyframes: Keyframe[] =
+      direction > 0
+        ? [{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 1, offset: 0.28 }, { opacity: 1 }];
 
     const sheetAnim = sheet.animate(sheetKeyframes, timing);
     const dimAnim = dim.animate(dimKeyframes, { duration: durationMs, easing: "linear", fill: "forwards" });
-    this.animations = [sheetAnim, dimAnim];
+    const edgeAnim = edgeShadow.animate(edgeKeyframes, {
+      duration: durationMs,
+      easing: "linear",
+      fill: "forwards",
+    });
+    this.animations = [sheetAnim, dimAnim, edgeAnim];
 
+    const win = stage.ownerDocument.defaultView ?? window;
     const done = () => {
       if (this.layerEl !== layer) return;
-      this.cancel();
+      win.requestAnimationFrame(() => {
+        if (this.layerEl !== layer) return;
+        this.cancel();
+      });
     };
     sheetAnim.onfinish = done;
     sheetAnim.oncancel = done;
-    const win = stage.ownerDocument.defaultView ?? window;
     this.timerWin = win;
-    this.cleanupTimer = win.setTimeout(done, durationMs + 60);
+    this.cleanupTimer = win.setTimeout(() => {
+      if (this.layerEl !== layer) return;
+      this.cancel();
+    }, durationMs + 80);
     return true;
   }
 }

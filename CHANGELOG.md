@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.4
+
+- Removed the redundant `"翻书阅读器"` pane header text and `"书籍："` tab prefix from `BookReaderView`, refreshing leaf headers on open/rename and placing bottom status-bar tooltips above the bar (`data-tooltip-position="top"`).
+- Removed the duplicate floating `"标注"` button (`.wf-anno-collapse-tab`) in favor of the top pane header `highlighter` action across both Book Reader and Markdown Reading View (with active visual state and deduplicated native `title` tooltips).
+- Polished page-turn animations (`curl` and `cover`): aligned turn layer height with `.wf-reader-stage` to eliminate 80px column re-pagination jumps, removed background/spine start-end flashes, switched to a gentler S-curve with calmer pacing, and synced start/end frames.
+- Added `WheelTurnDetector` to filter macOS trackpad inertia tails and jitter so each swipe reliably turns a single page.
+
 ## 0.3.3
 
 - Excluded `.workspace-drawer`, `.workspace-drawer-backdrop`, and `.mobile-navbar` from `.workspace > :not(...)` `position: relative; z-index: 1` so mobile sidebars stay `position: fixed` overlays without crushing the active note or dimming drawer text.

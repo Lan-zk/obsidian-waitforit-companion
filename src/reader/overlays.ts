@@ -124,7 +124,7 @@ export class FootnotePopover {
     if (this.onEdit) {
       const editBtn = headActions.createEl("button", {
         cls: "wf-reader-fn-edit clickable-icon",
-        attr: { type: "button", "aria-label": t("anno.editNote"), title: t("anno.editNote") },
+        attr: { type: "button", "aria-label": t("anno.editNote") },
       });
       setIcon(editBtn, "pencil");
       editBtn.addEventListener("click", (evt) => {

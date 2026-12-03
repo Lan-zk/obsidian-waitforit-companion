@@ -45,6 +45,7 @@ export interface AnnotationSessionOptions {
   onBeforeMutate?: () => void;
   onAfterMutate?: (file: TFile) => void | Promise<void>;
   onRefocus?: () => void;
+  onToolbarStateChange?: (active: boolean, enabled: boolean) => void;
 }
 
 /**
@@ -76,6 +77,9 @@ export class AnnotationSession {
           opts.plugin.settings.annotationBrushColor = color;
           void opts.plugin.saveSettings();
           opts.plugin.syncAnnotationToolbars();
+        },
+        onStateChange: ({ enabled, expanded, mode }) => {
+          opts.onToolbarStateChange?.(enabled && (expanded || mode !== "browse"), enabled);
         },
       },
       {
@@ -124,6 +128,10 @@ export class AnnotationSession {
 
   isPenMode(): boolean {
     return this.isEnabled() && this.topBar.getMode() !== "browse";
+  }
+
+  isToolbarActive(): boolean {
+    return this.isEnabled() && (this.topBar.isExpanded() || this.topBar.getMode() !== "browse");
   }
 
   isNotePopoverOpen(): boolean {
@@ -507,11 +515,26 @@ export class ReadingAnnotationController {
 
   toggleActiveToolbar(): boolean {
     const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view || view.getMode() !== "preview") return false;
-    const entry = this.attached.get(view);
+    if (!view) return false;
+    return this.toggleToolbarForView(view);
+  }
+
+  toggleToolbarForView(view: MarkdownView): boolean {
+    if (!this.plugin.settings.enableReadingAnnotations || view.getMode() !== "preview") {
+      return false;
+    }
+    let entry = this.attached.get(view);
+    if (!entry) {
+      this.refreshAll();
+      entry = this.attached.get(view);
+    }
     if (!entry) return false;
     entry.session.toggleToolbarExpanded();
     return true;
+  }
+
+  isToolbarActive(view: MarkdownView): boolean {
+    return this.attached.get(view)?.session.isToolbarActive() ?? false;
   }
 
   scheduleRefreshAll(): void {
@@ -592,6 +615,9 @@ export class ReadingAnnotationController {
             scroller.scrollTop = targetTop;
           }
         }, 60);
+      },
+      onToolbarStateChange: () => {
+        this.plugin.syncMarkdownHeaderActions();
       },
     });
 
