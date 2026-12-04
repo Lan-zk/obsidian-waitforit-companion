@@ -1907,6 +1907,85 @@ body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line.wf-para-active {
     transition: none;
   }
 }
+/* T-24 Pinned linked-note excerpt in the right margin (wide panes only) */
+.wf-marg-ref {
+  display: none;
+}
+
+@container wf-leaf (min-width: 68.01rem) {
+  .markdown-source-view.wf-marg-ref-host {
+    position: relative;
+  }
+  .wf-marg-ref {
+    display: block;
+    position: absolute;
+    top: 3rem;
+    right: 1rem;
+    z-index: 30;
+    width: var(--wf-margin-width, 12.5rem);
+    padding: 0.7rem 0.8rem;
+    background-color: var(--wf-paper, var(--background-primary));
+    color: var(--text-normal);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 0;
+    box-shadow: none;
+    font-family: var(--wf-font-marginalia, var(--font-text-theme, inherit));
+    text-align: left;
+  }
+  .wf-marg-ref-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+  }
+  .wf-marg-ref-label {
+    font-family: var(--font-monospace-theme, var(--font-monospace));
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  button.wf-marg-ref-close {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.1rem;
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  button.wf-marg-ref-close:hover {
+    color: var(--text-normal);
+    box-shadow: none;
+  }
+  .wf-marg-ref-title {
+    font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+    font-size: 0.86rem;
+    color: var(--text-normal);
+    margin-bottom: 0.3rem;
+  }
+  .wf-marg-ref-excerpt {
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--text-muted);
+    max-height: 11rem;
+    overflow: hidden;
+  }
+}
+/* T-25 Offscreen host for Obsidian MarkdownRenderer → standalone HTML export */
+.wf-html-export-offscreen {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 41rem;
+  pointer-events: none;
+}
+
 /* Plan A: Quiet Left-Edge Ink Rail TOC (Markdown & BookReader) */
 .wf-md-toc-host {
   position: absolute;

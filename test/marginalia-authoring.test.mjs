@@ -129,3 +129,59 @@ test("typewriter-focus helpers find paragraph ranges and scroll thresholds", asy
   assert.equal(mod.needsTypewriterScroll(300, 600), false);
   assert.equal(mod.needsTypewriterScroll(450, 600), true);
 });
+
+async function loadReferenceModule() {
+  const built = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src", "editor", "marginalia-reference.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    target: "es2022",
+    plugins: [
+      {
+        name: "obsidian-stub",
+        setup(build) {
+          build.onResolve({ filter: /^obsidian$/ }, () => ({
+            path: "obsidian",
+            namespace: "obsidian-stub",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
+            contents: `
+              export class Notice {}
+              export class TFile {}
+              export function setIcon() {}
+            `,
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  const code = built.outputFiles[0].text;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`;
+  return import(dataUrl);
+}
+
+test("marginalia reference extracts the first wikilink and a clean prose excerpt", async () => {
+  const { extractFirstWikiLink, buildReferenceExcerpt } = await loadReferenceModule();
+
+  assert.equal(extractFirstWikiLink("See [[Notes/Source|alias]] for context"), "Notes/Source");
+  assert.equal(extractFirstWikiLink("Jump [[Notes/Source#Heading]] here"), "Notes/Source");
+  assert.equal(extractFirstWikiLink("Embed ![[Notes/Source]] is ignored"), null);
+  assert.equal(extractFirstWikiLink("No links on this line"), null);
+
+  const raw = [
+    "---",
+    "title: Reference",
+    "---",
+    "",
+    "## Heading",
+    "",
+    "A first paragraph with **bold** and a [[Link|label]].",
+    "",
+    "A second paragraph should not appear.",
+  ].join("\n");
+  assert.equal(buildReferenceExcerpt(raw), "A first paragraph with bold and a label.");
+  assert.equal(buildReferenceExcerpt(""), "");
+  assert.equal(buildReferenceExcerpt(raw, 12), "A first par…");
+});

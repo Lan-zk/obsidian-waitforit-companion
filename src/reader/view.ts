@@ -30,6 +30,7 @@ import {
 } from "./overlays";
 import { extractAnnotationsIndex } from "./annotations";
 import { exportAnnotationsDigest, exportBookDigest } from "./digest-export";
+import { exportEditorialHtmlBook } from "../export/html-book";
 import { PageTurnController } from "./page-turn";
 import { ReaderPaginator } from "./paginator";
 import { AnnotationSession } from "./reading-annotations";
@@ -762,6 +763,12 @@ export class BookReaderView extends ItemView {
         void this.openFile(mention.file);
       });
     }
+  }
+
+  /** Exports the whole open book as a standalone print-ready HTML page. */
+  async exportEditorialHtml(): Promise<void> {
+    if (!this.source) return;
+    await exportEditorialHtmlBook(this.app, this.source, this.plugin.settings.digestFolder);
   }
 
   /** Exports the whole open book (single note or virtual book) as a Markdown digest note. */

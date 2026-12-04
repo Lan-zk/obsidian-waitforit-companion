@@ -4,6 +4,7 @@ import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
 import { createTypewriterFocusExtension } from "./editor/typewriter-focus";
+import { MarginaliaReference } from "./editor/marginalia-reference";
 import {
   closeInlineFootnoteQuickEdit,
   insertMarginCalloutInEditor,
@@ -14,10 +15,12 @@ import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
+import { adaptiveChapterTargets } from "./reader/chapters";
 import { SingleFileBookSource, VirtualBookSource, type BookSource } from "./reader/book-source";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
 import { findLightboxTarget, PaperLightbox } from "./reader/lightbox";
 import { ReadingShelfModal } from "./reader/shelf-modal";
+import { exportEditorialHtmlBook } from "./export/html-book";
 import {
   DEFAULT_SETTINGS,
   WaitforitSettingTab,
@@ -58,6 +61,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private markdownToc: MarkdownTocController | null = null;
   private readingAnnotations: ReadingAnnotationController | null = null;
   private readingLightbox: PaperLightbox | null = null;
+  private marginaliaReference: MarginaliaReference | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly injectedAnnotationActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly actionElements = new Set<HTMLElement>();
@@ -167,6 +171,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       })
     );
 
+    this.marginaliaReference = new MarginaliaReference(this.app);
     this.registerView(BOOK_READER_VIEW_TYPE, (leaf) => new BookReaderView(leaf, this));
 
     this.addCommand({
@@ -404,6 +409,33 @@ export default class WaitforitCompanionPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "export-editorial-html-book",
+      name: t("cmd.exportHtmlBook"),
+      checkCallback: (checking: boolean) => {
+        const reader = this.app.workspace.getActiveViewOfType(BookReaderView);
+        if (reader) {
+          if (!checking) void reader.exportEditorialHtml();
+          return true;
+        }
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view?.file) return false;
+        if (!checking) void this.exportHtmlForFile(view.file);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "pin-marginalia-reference",
+      name: t("cmd.pinMarginaliaReference"),
+      checkCallback: (checking: boolean) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view?.file || view.getMode() !== "source") return false;
+        if (!checking) void this.marginaliaReference?.pinFromView(view);
+        return true;
+      },
+    });
+
+    this.addCommand({
       id: "insert-margin-callout",
       name: t("cmd.insertMarginCallout"),
       checkCallback: (checking: boolean) => {
@@ -517,6 +549,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.readingAnnotations = null;
     this.readingLightbox?.destroy();
     this.readingLightbox = null;
+    this.marginaliaReference?.clear();
+    this.marginaliaReference = null;
     closeInlineFootnoteQuickEdit();
     for (const btn of this.actionElements) {
       btn.remove();
@@ -795,6 +829,13 @@ export default class WaitforitCompanionPlugin extends Plugin {
     const leaf = currentLeaf.getViewState().pinned ? this.app.workspace.getLeaf("tab") : currentLeaf;
     await leaf.setViewState({ type: BOOK_READER_VIEW_TYPE, state: { bookId: source.id } });
     return true;
+  }
+
+  /** Exports a single Markdown note through the editorial HTML pipeline. */
+  private async exportHtmlForFile(file: TFile): Promise<void> {
+    const source = new SingleFileBookSource(this.app, file);
+    await source.load(adaptiveChapterTargets(this.getLayoutRate(), Platform.isMobile));
+    await exportEditorialHtmlBook(this.app, source, this.settings.digestFolder);
   }
 
   /** Opens the note in the book reader, respecting pinned tabs. */
