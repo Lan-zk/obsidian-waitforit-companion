@@ -1820,6 +1820,21 @@ button.wf-lp-fn-jump-btn:hover {
   min-height: 92px;
 }
 
+/* T-19 Paragraph focus: softly dim inactive lines */
+body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line:not(.wf-para-active) {
+  opacity: 0.46;
+  transition: opacity 180ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line.wf-para-active {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.wf-para-focus .markdown-source-view .cm-line {
+    transition: none;
+  }
+}
 /* Plan A: Quiet Left-Edge Ink Rail TOC (Markdown & BookReader) */
 .wf-md-toc-host {
   position: absolute;
@@ -1914,7 +1929,7 @@ button.wf-lp-fn-jump-btn:hover {
   transform-origin: left center;
   background-color: var(--wf-faint-ink, var(--text-faint));
   opacity: calc(0.45 + var(--wf-tick-wave, 0) * 0.45);
-  transform: scaleX(min(1, var(--wf-tick-base, 0.48) + var(--wf-tick-wave, 0) * (1 - var(--wf-tick-base, 0.48)) + var(--wf-tick-active-boost, 0)));
+  transform: scaleX(min(1, var(--wf-tick-base, 0.48) * var(--wf-tick-len, 1) + var(--wf-tick-wave, 0) * (1 - var(--wf-tick-base, 0.48)) + var(--wf-tick-active-boost, 0)));
   transition: transform 110ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1)), opacity 130ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1)), background-color 140ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 

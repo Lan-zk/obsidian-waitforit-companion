@@ -26,6 +26,8 @@ const EN_MESSAGES = {
   "cmd.toggleBookBookmark": "Toggle bookmark on current page",
   "cmd.insertSidenote": "Insert sidenote footnote at cursor",
   "cmd.insertMarginCallout": "Insert margin callout",
+  "cmd.toggleTypewriter": "Toggle typewriter scrolling",
+  "cmd.toggleParagraphFocus": "Toggle paragraph focus",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -267,6 +269,11 @@ const EN_MESSAGES = {
   "settings.digestFolder.name": "Digest notes folder",
   "settings.digestFolder.desc": "Target vault folder for exported annotation digests and saved excerpts.",
   "settings.digestFolder.placeholder": "Reading Notes",
+  "settings.groupWriting": "Immersive writing",
+  "settings.typewriterMode.name": "Typewriter scrolling",
+  "settings.typewriterMode.desc": "Keep the caret line near the vertical center while writing. Paused during IME composition and under reduced motion.",
+  "settings.paragraphFocus.name": "Paragraph focus",
+  "settings.paragraphFocus.desc": "Softly dim every paragraph except the one you are writing.",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;
@@ -291,6 +298,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.toggleBookBookmark": "在当前页添加 / 移除书签",
   "cmd.insertSidenote": "在光标处插入编号边注（脚注）",
   "cmd.insertMarginCallout": "在光标处插入边注块 [!margin]",
+  "cmd.toggleTypewriter": "切换打字机居中滚动",
+  "cmd.toggleParagraphFocus": "切换段落柔光聚焦",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -532,6 +541,11 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "settings.digestFolder.name": "书摘导出目录",
   "settings.digestFolder.desc": "导出批注书摘与摘录片段默认保存的仓库目录。",
   "settings.digestFolder.placeholder": "Reading Notes",
+  "settings.groupWriting": "沉浸执笔",
+  "settings.typewriterMode.name": "打字机居中滚动",
+  "settings.typewriterMode.desc": "写作时让光标所在行保持在视口垂直居中附近；输入法组合输入与减弱动态下自动暂停。",
+  "settings.paragraphFocus.name": "段落柔光聚焦",
+  "settings.paragraphFocus.desc": "将当前段落以外的内容柔和淡化。",
 };
 
 const DICTS: Record<Locale, Record<MessageKey, string>> = {

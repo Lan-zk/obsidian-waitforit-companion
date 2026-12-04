@@ -96,7 +96,7 @@
     min(
       1,
       calc(
-        var(--wf-tick-base, 0.48) + var(--wf-tick-wave, 0) * (1 - var(--wf-tick-base, 0.48)) +
+        var(--wf-tick-base, 0.48) * var(--wf-tick-len, 1) + var(--wf-tick-wave, 0) * (1 - var(--wf-tick-base, 0.48)) +
           var(--wf-tick-active-boost, 0)
       )
     )

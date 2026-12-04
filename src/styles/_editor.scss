@@ -133,3 +133,19 @@ button.wf-lp-fn-jump-btn:hover {
 .wf-sidenote-modal .wf-sidenote-modal-input {
   min-height: 92px;
 }
+
+/* T-19 Paragraph focus: softly dim inactive lines */
+body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line:not(.wf-para-active) {
+  opacity: 0.46;
+  transition: opacity 180ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line.wf-para-active {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.wf-para-focus .markdown-source-view .cm-line {
+    transition: none;
+  }
+}

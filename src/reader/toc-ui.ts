@@ -13,6 +13,19 @@ export const WAVE_RADIUS_PX = 54;
 export interface TocDisplayEntry {
   text: string;
   level: number;
+  /** Optional section length in source lines, used for rail tick weighting. */
+  span?: number;
+}
+
+/** Maps section line spans to tick length factors in `[0.55, 1]` (sqrt-compressed vs longest section). */
+export function computeSectionLengthFactors(spans: ReadonlyArray<number | undefined>): number[] {
+  let max = 0;
+  for (const s of spans) if (typeof s === "number" && s > max) max = s;
+  if (max <= 0) return spans.map(() => 1);
+  return spans.map((s) => {
+    if (typeof s !== "number" || s <= 0) return 0.55;
+    return Math.round((0.55 + 0.45 * Math.sqrt(s / max)) * 1000) / 1000;
+  });
 }
 
 export interface NormalizedTocRow<T extends TocDisplayEntry> {

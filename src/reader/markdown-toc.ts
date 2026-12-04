@@ -17,6 +17,7 @@ export interface MarkdownHeadingItem {
   text: string;
   level: number;
   line: number;
+  span?: number;
 }
 
 interface CmEditorLike {
@@ -175,11 +176,18 @@ export class MarkdownTocController {
     const cache = this.plugin.app.metadataCache.getFileCache(view.file);
     const raw = cache?.headings;
     if (!raw || raw.length === 0) return [];
-    return raw.map((h) => ({
-      text: cleanHeadingLabel(h.heading),
-      level: h.level,
-      line: h.position.start.line,
-    }));
+    const sections = cache?.sections;
+    const lastLine = sections && sections.length > 0 ? sections[sections.length - 1].position.end.line : 0;
+    return raw.map((h, i) => {
+      const startLine = h.position.start.line;
+      const nextLine = i + 1 < raw.length ? raw[i + 1].position.start.line : Math.max(lastLine + 1, startLine + 1);
+      return {
+        text: cleanHeadingLabel(h.heading),
+        level: h.level,
+        line: startLine,
+        span: Math.max(1, nextLine - startLine),
+      };
+    });
   }
 
   private refreshView(view: MarkdownView, forceMountForModal = false): void {
@@ -198,7 +206,7 @@ export class MarkdownTocController {
       return;
     }
 
-    const sig = `${view.file.path}:${headings.map((h) => `${h.level}:${h.line}:${h.text}`).join("|")}`;
+    const sig = `${view.file.path}:${headings.map((h) => `${h.level}:${h.line}:${h.span ?? 0}:${h.text}`).join("|")}`;
     let entry = this.attached.get(view);
     if (entry && !entry.widget.hostEl.isConnected) {
       this.detachView(view);

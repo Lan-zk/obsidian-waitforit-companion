@@ -37,6 +37,8 @@ export interface WaitforitCompanionSettings {
   annotationBrushColor: HighlightColor;
   annotationAlsoHighlight: boolean;
   digestFolder: string;
+  typewriterMode: boolean;
+  paragraphFocus: boolean;
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
@@ -64,6 +66,8 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   annotationBrushColor: "yellow",
   annotationAlsoHighlight: false,
   digestFolder: "Reading Notes",
+  typewriterMode: false,
+  paragraphFocus: false,
 };
 
 function buildPresetOptions(
@@ -300,6 +304,22 @@ export class WaitforitSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
+        heading: t("settings.groupWriting"),
+        items: [
+          {
+            name: t("settings.typewriterMode.name"),
+            desc: t("settings.typewriterMode.desc"),
+            control: { type: "toggle", key: "typewriterMode" },
+          },
+          {
+            name: t("settings.paragraphFocus.name"),
+            desc: t("settings.paragraphFocus.desc"),
+            control: { type: "toggle", key: "paragraphFocus" },
+          },
+        ],
+      },
+      {
+        type: "group",
         heading: t("settings.groupToc"),
         items: [
           {
@@ -362,6 +382,7 @@ export class WaitforitSettingTab extends PluginSettingTab {
       this.plugin.syncTypography();
       this.plugin.syncBookReader();
     }
+    if (key === "typewriterMode" || key === "paragraphFocus") this.plugin.syncWritingModes();
     if (key === "enableMarkdownToc") {
       this.plugin.syncMarkdownToc();
     }

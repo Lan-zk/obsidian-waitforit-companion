@@ -14,6 +14,7 @@ import {
   normalizeTocRows,
   renderTocList,
   updateTocActiveState,
+  computeSectionLengthFactors,
   type RailTickItem,
   type TocDisplayEntry,
 } from "./toc-ui";
@@ -533,6 +534,7 @@ export class TocRailWidget<T extends TocDisplayEntry> {
     this.railEl.classList.toggle("is-dense", this.ticks.length > 22 && this.ticks.length <= 40);
     this.railEl.classList.toggle("is-ultra-dense", this.ticks.length > 40);
 
+    const lenFactors = computeSectionLengthFactors(this.ticks.map((tk) => tk.row.entry.span));
     for (const tickItem of this.ticks) {
       const tickEl = this.railEl.createEl("button", {
         cls: "wf-md-toc-tick",
@@ -542,6 +544,7 @@ export class TocRailWidget<T extends TocDisplayEntry> {
           "aria-label": tickItem.row.label,
         },
       });
+      tickEl.setCssProps({ "--wf-tick-len": String(lenFactors[tickItem.tickIndex] ?? 1) });
       tickEl.addEventListener("click", (evt) => {
         evt.stopPropagation();
         this.clearPreviewAndWave();

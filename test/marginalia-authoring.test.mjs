@@ -109,3 +109,23 @@ test("planInsertMarginCalloutTransaction wraps selection into unboxed [!margin] 
     "Before paragraph.\n\n> [!margin]\n> Draft thought here.\n\nAfter paragraph."
   );
 });
+
+test("typewriter-focus helpers find paragraph ranges and scroll thresholds", async () => {
+  const built = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src", "editor", "typewriter-focus.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    target: "es2022",
+    external: ["@codemirror/view", "@codemirror/state"],
+  });
+  const code = built.outputFiles[0].text.replace(/from "@codemirror\/(view|state)"/g, 'from "data:text/javascript,export const Decoration={},EditorView={},ViewPlugin={},RangeSetBuilder=class{}"');
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  const lines = ["a", "b", "", "c", "d", "e", "", "f"];
+  const get = (n) => lines[n - 1];
+  assert.deepEqual(mod.findParagraphLineRange(get, 8, 2), { from: 1, to: 2 });
+  assert.deepEqual(mod.findParagraphLineRange(get, 8, 5), { from: 4, to: 6 });
+  assert.deepEqual(mod.findParagraphLineRange(get, 8, 3), { from: 3, to: 3 });
+  assert.equal(mod.needsTypewriterScroll(300, 600), false);
+  assert.equal(mod.needsTypewriterScroll(450, 600), true);
+});

@@ -3,6 +3,7 @@ import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, TFolder } f
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
+import { createTypewriterFocusExtension } from "./editor/typewriter-focus";
 import {
   closeInlineFootnoteQuickEdit,
   insertMarginCalloutInEditor,
@@ -135,6 +136,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
       void this.sidenotes.process(el, ctx);
     });
     this.registerEditorExtension(createLpFootnoteExtension(this));
+    this.registerEditorExtension(createTypewriterFocusExtension());
+    this.syncWritingModes();
     this.syncSidenotes();
 
     this.registerEvent(
@@ -361,6 +364,26 @@ export default class WaitforitCompanionPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "toggle-typewriter-mode",
+      name: t("cmd.toggleTypewriter"),
+      callback: async () => {
+        this.settings.typewriterMode = !this.settings.typewriterMode;
+        await this.saveSettings();
+        this.syncWritingModes();
+      },
+    });
+
+    this.addCommand({
+      id: "toggle-paragraph-focus",
+      name: t("cmd.toggleParagraphFocus"),
+      callback: async () => {
+        this.settings.paragraphFocus = !this.settings.paragraphFocus;
+        await this.saveSettings();
+        this.syncWritingModes();
+      },
+    });
+
+    this.addCommand({
       id: "insert-sidenote-footnote",
       name: t("cmd.insertSidenote"),
       checkCallback: (checking: boolean) => {
@@ -470,7 +493,9 @@ export default class WaitforitCompanionPlugin extends Plugin {
       "wf-focus-mode",
       "wf-scroll-fade",
       "wf-sidenotes-active",
-      "wf-sidenotes-hide-floated"
+      "wf-sidenotes-hide-floated",
+      "wf-typewriter-mode",
+      "wf-para-focus"
     );
   }
 
@@ -564,6 +589,13 @@ export default class WaitforitCompanionPlugin extends Plugin {
       "wf-sidenotes-hide-floated",
       active && this.settings.hideBottomFootnotesWhenFloated
     );
+  }
+
+  /** Syncs typewriter / paragraph focus body classes and refreshes open editors. */
+  syncWritingModes(): void {
+    document.body.classList.toggle("wf-typewriter-mode", this.settings.typewriterMode);
+    document.body.classList.toggle("wf-para-focus", this.settings.paragraphFocus);
+    this.syncLpFootnotes();
   }
 
   /** Triggers CM6 view updates across open editors after toggling `enableSidenotes`. */
