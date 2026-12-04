@@ -122,6 +122,7 @@ export class BookReaderView extends ItemView {
       goTo: (p: number, instant?: boolean, skip?: boolean) => this.nav.goTo(p, instant, skip),
       goNext: (instant?: boolean) => this.nav.goNext(instant),
       goPrevious: (instant?: boolean) => this.nav.goPrevious(instant),
+      stepChapter: (direction: -1 | 1) => this.nav.stepChapter(direction),
       goHistoryBack: () => this.goHistoryBack(),
       goHistoryForward: () => this.goHistoryForward(),
       leaveReader: () => this.leaveReader(),
@@ -215,7 +216,18 @@ export class BookReaderView extends ItemView {
       viewport,
       (entry) => this.nav.goToTocEntry(entry),
       (refocus) => refocus && this.viewport?.focus(),
-      (entry, index) => this.nav.getTocPreview(entry, index)
+      (entry, index) => this.nav.getTocPreview(entry, index),
+      {
+        onSelectBookmark: (id) => {
+          const bm = this.nav.getBookmarks().find((b) => b.id === id);
+          if (bm) void this.nav.jumpToBookmark(bm);
+        },
+        onDeleteBookmark: (id) => {
+          if (!this.source) return;
+          this.plugin.deleteBookBookmark(this.source.id, id, true);
+          this.updateStatus();
+        },
+      }
     );
     this.footnotePopover = new FootnotePopover(
       this.app,
@@ -275,8 +287,10 @@ export class BookReaderView extends ItemView {
     this.registerDomEvent(statusHandles.backBtn, "click", (e) => (e.stopPropagation(), void this.goHistoryBack()));
     this.registerDomEvent(statusHandles.prevBtn, "click", (e) => (e.stopPropagation(), void this.nav.goPrevious()));
     this.registerDomEvent(statusHandles.nextBtn, "click", (e) => (e.stopPropagation(), void this.nav.goNext()));
+    this.registerDomEvent(statusHandles.bookmarkBtn, "click", (e) => (e.stopPropagation(), this.toggleBookmark()));
     this.registerDomEvent(statusHandles.tocBtn, "click", (e) => (e.stopPropagation(), this.toggleToc()));
     this.registerDomEvent(statusHandles.layoutToggleBtn, "click", (e) => (e.stopPropagation(), this.togglePageMode()));
+    this.attachScrubberEvents(statusHandles);
     this.registerDomEvent(stage, "scroll", () => {
       if (stage.scrollLeft !== 0) stage.scrollLeft = 0;
       if (stage.scrollTop !== 0) stage.scrollTop = 0;
@@ -400,6 +414,76 @@ export class BookReaderView extends ItemView {
   /** Toggles the Annotations Index Drawer in this book reader pane. */
   toggleAnnotationDrawer(): void {
     this.annotationSession?.toggleDrawer();
+  }
+
+  /** Toggles a bookmark at the current reading position. */
+  toggleBookmark(): void {
+    this.nav.toggleCurrentBookmark();
+  }
+
+  private attachScrubberEvents(handles: NonNullable<typeof this.statusHandles>): void {
+    let scrubbing = false;
+    let activeRatio = 0;
+
+    const computeRatio = (clientX: number): number => {
+      const rect = handles.scrubberEl.getBoundingClientRect();
+      if (!(rect.width > 0)) return 0;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    };
+
+    const updateScrubUi = (ratio: number) => {
+      activeRatio = ratio;
+      const preview = this.nav.previewGlobalRatio(ratio);
+      handles.scrubberEl.setCssProps({
+        "--wf-scrub-pct": `${(ratio * 100).toFixed(2)}%`,
+      });
+      handles.scrubPreviewEl.setText(`${preview.pct}% · ${preview.label}`);
+      handles.scrubPreviewEl.hidden = false;
+    };
+
+    this.registerDomEvent(handles.scrubberEl, "pointerdown", (e: PointerEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      scrubbing = true;
+      handles.scrubberEl.classList.add("is-scrubbing");
+      try {
+        handles.scrubberEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure on synthetic pointers
+      }
+      updateScrubUi(computeRatio(e.clientX));
+    });
+
+    this.registerDomEvent(handles.scrubberEl, "pointermove", (e: PointerEvent) => {
+      if (!scrubbing) return;
+      e.stopPropagation();
+      updateScrubUi(computeRatio(e.clientX));
+    });
+
+    const endScrub = (commit: boolean, e: PointerEvent) => {
+      if (!scrubbing) return;
+      scrubbing = false;
+      handles.scrubberEl.classList.remove("is-scrubbing");
+      handles.scrubPreviewEl.hidden = true;
+      try {
+        handles.scrubberEl.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      if (commit) {
+        void this.nav.goToGlobalRatio(activeRatio);
+      } else {
+        this.updateStatus();
+      }
+    };
+
+    this.registerDomEvent(handles.scrubberEl, "pointerup", (e: PointerEvent) => {
+      e.stopPropagation();
+      endScrub(true, e);
+    });
+    this.registerDomEvent(handles.scrubberEl, "pointercancel", (e: PointerEvent) => {
+      endScrub(false, e);
+    });
   }
 
   getActiveFile(): TFile | null {
@@ -566,10 +650,17 @@ export class BookReaderView extends ItemView {
       totalPages: this.totalPages,
       isSpread: Boolean(this.stage?.classList.contains("wf-two")),
       hasHistoryBack: this.nav.historyBack.length > 0,
+      isBookmarked: this.nav.hasBookmarkNearCurrent(),
       globalProgress: this.nav.globalProgress(),
       sectionTitle: this.nav.resolveCurrentSectionTitle(),
     });
     this.tocRail?.setActiveIndex(this.nav.currentTocIndex());
+    this.tocRail?.setBookmarks(
+      this.nav.getBookmarks().map((bm) => ({
+        id: bm.id,
+        label: bm.label,
+      }))
+    );
   }
 
   async goHistoryBack(): Promise<void> {

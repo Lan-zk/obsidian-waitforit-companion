@@ -318,6 +318,19 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "toggle-book-bookmark",
+      name: t("cmd.toggleBookBookmark"),
+      checkCallback: (checking: boolean) => {
+        const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
+        if (!readerView) return false;
+        if (!checking) {
+          readerView.toggleBookmark();
+        }
+        return true;
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;

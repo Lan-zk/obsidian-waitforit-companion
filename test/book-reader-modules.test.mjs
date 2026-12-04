@@ -24,6 +24,7 @@ async function loadTsWithObsidianStub(relPath) {
           build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
             contents: `
               export class Component {}
+              export class Notice {}
               export const MarkdownRenderer = { render: async () => {} };
               export const Platform = { isDesktop: true, isMobile: false };
               export class Scope { register() {} }
@@ -127,4 +128,68 @@ test("computePinchScale snaps to 0.05 increments within [0.7, 1.6]", async () =>
   assert.equal(computePinchScale(1.0, 100, 113), 1.15);
   assert.equal(computePinchScale(1.0, 100, 300), 1.6);
   assert.equal(computePinchScale(1.0, 100, 20), 0.7);
+});
+
+test("createBookmarkEntry, findNearbyBookmark, and computeChapterStepTarget behave accurately", async () => {
+  const { createBookmarkEntry, findNearbyBookmark, computeChapterStepTarget } =
+    await loadTsWithObsidianStub("src/reader/navigation.ts");
+
+  const bm1 = createBookmarkEntry({
+    label: "Ch.1 Sec A (20%)",
+    chapterIndex: 0,
+    pageRatio: 0.2,
+    anchor: { v: 1, quote: "Opening thesis line", prefix: "", hint: 0.2 },
+    createdAt: 1000,
+  });
+  const nearby = findNearbyBookmark([bm1], 0, 0.22);
+  assert.equal(nearby?.id, bm1.id);
+  assert.equal(findNearbyBookmark([bm1], 0, 0.7), null);
+
+  const toc = [
+    { chapter: 0, level: 1, line: 0, text: "One", headingInChapter: 0 },
+    { chapter: 0, level: 2, line: 20, text: "One.A", headingInChapter: 1 },
+    { chapter: 1, level: 1, line: 0, text: "Two", headingInChapter: 0 },
+  ];
+
+  // Forward steps through TOC entries sequentially
+  assert.deepEqual(
+    computeChapterStepTarget({
+      direction: 1,
+      chapterIndex: 0,
+      chapterCount: 2,
+      page: 1,
+      toc,
+      currentTocIndex: 0,
+      currentHeadingPage: 0,
+    }),
+    { kind: "heading", entry: toc[1] }
+  );
+
+  // Backward from mid-section jumps to section start first
+  assert.deepEqual(
+    computeChapterStepTarget({
+      direction: -1,
+      chapterIndex: 0,
+      chapterCount: 2,
+      page: 4,
+      toc,
+      currentTocIndex: 1,
+      currentHeadingPage: 2,
+    }),
+    { kind: "page", page: 2 }
+  );
+
+  // Backward when already at section start moves to previous TOC section
+  assert.deepEqual(
+    computeChapterStepTarget({
+      direction: -1,
+      chapterIndex: 0,
+      chapterCount: 2,
+      page: 2,
+      toc,
+      currentTocIndex: 1,
+      currentHeadingPage: 2,
+    }),
+    { kind: "heading", entry: toc[0] }
+  );
 });

@@ -1,4 +1,4 @@
-import { parseLinktext, setIcon, type App, type TFile } from "obsidian";
+import { Notice, parseLinktext, setIcon, type App, type TFile } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./anchors";
 import type { BookSource } from "./book-source";
 import { chapterAtGlobalRatio, type ChapterSplit, type TocEntry } from "./chapters";
-import type { SavedReadingPosition } from "../main";
+import type { BookmarkEntry, SavedReadingPosition } from "../storage";
 import {
   clearSearchHighlights,
   findRangeInContent,
@@ -40,10 +40,101 @@ export interface PendingSearchTarget {
 }
 
 export interface HistoryEntry {
+  sourceId?: string;
   filePath: string;
   chapterIndex: number;
   pageRatio: number;
   anchor: TextAnchor | null;
+}
+
+export function createBookmarkEntry(params: {
+  label: string;
+  chapterIndex: number;
+  pageRatio: number;
+  anchor?: TextAnchor | null;
+  createdAt?: number;
+}): BookmarkEntry {
+  const createdAt = params.createdAt ?? Date.now();
+  const ratioKey = Math.round(Math.max(0, Math.min(1, params.pageRatio)) * 1000);
+  return {
+    id: `bm-${createdAt}-${params.chapterIndex}-${ratioKey}`,
+    label: params.label.trim() || `Ch.${params.chapterIndex + 1}`,
+    chapterIndex: Math.max(0, params.chapterIndex),
+    pageRatio: Math.max(0, Math.min(1, params.pageRatio)),
+    ...(params.anchor ? { anchor: params.anchor } : {}),
+    createdAt,
+  };
+}
+
+export function findNearbyBookmark(
+  bookmarks: readonly BookmarkEntry[],
+  chapterIndex: number,
+  pageRatio: number,
+  anchor?: TextAnchor | null
+): BookmarkEntry | null {
+  for (const bm of bookmarks) {
+    if (bm.chapterIndex !== chapterIndex) continue;
+    if (anchor?.quote && bm.anchor?.quote && bm.anchor.quote === anchor.quote) {
+      return bm;
+    }
+    if (Math.abs(bm.pageRatio - pageRatio) < 0.04) {
+      return bm;
+    }
+  }
+  return null;
+}
+
+export type ChapterStepTarget =
+  | { kind: "heading"; entry: TocEntry }
+  | { kind: "chapter"; chapterIndex: number }
+  | { kind: "page"; page: number };
+
+export function computeChapterStepTarget(params: {
+  direction: -1 | 1;
+  chapterIndex: number;
+  chapterCount: number;
+  page: number;
+  toc: readonly TocEntry[];
+  currentTocIndex: number;
+  currentHeadingPage?: number | null;
+}): ChapterStepTarget | null {
+  const { direction, chapterIndex, chapterCount, page, toc, currentTocIndex, currentHeadingPage } = params;
+  if (direction > 0) {
+    if (currentTocIndex + 1 < toc.length) {
+      return { kind: "heading", entry: toc[currentTocIndex + 1] };
+    }
+    if (chapterIndex + 1 < chapterCount) {
+      return { kind: "chapter", chapterIndex: chapterIndex + 1 };
+    }
+    return null;
+  }
+
+  if (currentTocIndex >= 0 && currentTocIndex < toc.length) {
+    if (typeof currentHeadingPage === "number" && currentHeadingPage >= 0 && page > currentHeadingPage) {
+      return { kind: "page", page: currentHeadingPage };
+    }
+    if (toc[currentTocIndex].chapter === chapterIndex && page > 0 && currentHeadingPage == null) {
+      return { kind: "page", page: 0 };
+    }
+    if (currentTocIndex > 0) {
+      return { kind: "heading", entry: toc[currentTocIndex - 1] };
+    }
+    if (page > 0) {
+      return { kind: "page", page: 0 };
+    }
+    if (chapterIndex > 0) {
+      return { kind: "chapter", chapterIndex: chapterIndex - 1 };
+    }
+    return null;
+  }
+
+  if (page > 0) {
+    return { kind: "page", page: 0 };
+  }
+  if (chapterIndex > 0) {
+    return { kind: "chapter", chapterIndex: chapterIndex - 1 };
+  }
+  return null;
 }
 
 export interface NavigationHost {
@@ -455,11 +546,13 @@ export class ReaderNavigation {
   }
 
   private captureHistoryEntry(): HistoryEntry | null {
-    const file = this.host.getSource()?.resolveFile(this.host.getChapterIndex());
+    const source = this.host.getSource();
+    const file = source?.resolveFile(this.host.getChapterIndex());
     if (!file) return null;
     const totalPages = this.host.getTotalPages();
     const pageRatio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
     return {
+      sourceId: source?.id,
       filePath: file.path,
       chapterIndex: this.host.getChapterIndex(),
       pageRatio,
@@ -467,7 +560,33 @@ export class ReaderNavigation {
     };
   }
 
+  pushHistoryCheckpoint(): void {
+    const current = this.captureHistoryEntry();
+    if (!current) return;
+    this.historyBack.push(current);
+    if (this.historyBack.length > 50) this.historyBack.shift();
+    this.historyForward.length = 0;
+  }
+
   private async restoreHistoryEntry(entry: HistoryEntry): Promise<void> {
+    const activeSource = this.host.getSource();
+    if (entry.sourceId && activeSource && activeSource.id === entry.sourceId) {
+      this.onUserPageTurn();
+      this.clearPendingTargets();
+      if (entry.anchor) this.setPendingAnchor(entry.anchor, entry.pageRatio);
+      else this.setPendingPageRatio(entry.pageRatio);
+      if (entry.chapterIndex === this.host.getChapterIndex() && this.host.isMeasured()) {
+        const anchorPage = entry.anchor ? this.anchorPage(entry.anchor) : null;
+        const target = anchorPage ?? Math.round(entry.pageRatio * Math.max(0, this.host.getTotalPages() - 1));
+        this.goTo(target, true);
+      } else {
+        await this.host.renderChapter(entry.chapterIndex);
+      }
+      this.host.updateStatus();
+      this.host.app.workspace.requestSaveLayout();
+      return;
+    }
+
     const file = this.host.app.vault.getFileByPath(entry.filePath);
     if (!file) return;
     await this.host.openFile(file, {
@@ -475,6 +594,155 @@ export class ReaderNavigation {
       pageRatio: entry.pageRatio,
       anchor: entry.anchor,
     });
+    this.host.updateStatus();
+    this.host.app.workspace.requestSaveLayout();
+  }
+
+  previewGlobalRatio(ratio: number): { pct: number; label: string } {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const pct = Math.round(clamped * 100);
+    const split = this.host.getSplit();
+    if (!split || split.totalChars <= 0) {
+      return { pct, label: this.host.getSource()?.title ?? t("reader.tocTitle") };
+    }
+    const { chapter } = chapterAtGlobalRatio(split.charsBefore, split.chars, split.totalChars, clamped);
+    let bestToc: TocEntry | null = null;
+    for (const item of split.toc) {
+      if (item.chapter <= chapter) bestToc = item;
+      else break;
+    }
+    const label = bestToc?.text.trim() || this.host.getSource()?.getChapterTitle(chapter) || t("reader.tocTitle");
+    return { pct, label };
+  }
+
+  async goToGlobalRatio(ratio: number): Promise<void> {
+    const split = this.host.getSplit();
+    if (!split || split.totalChars <= 0) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.pushHistoryCheckpoint();
+    const { chapter, within } = chapterAtGlobalRatio(
+      split.charsBefore,
+      split.chars,
+      split.totalChars,
+      clamped
+    );
+    this.host.dismissTurnPopovers();
+    this.onUserPageTurn();
+    if (chapter === this.host.getChapterIndex() && this.host.isMeasured()) {
+      const total = this.host.getTotalPages();
+      this.goTo(Math.round(within * Math.max(0, total - 1)), true);
+      return;
+    }
+    this.clearPendingTargets();
+    this.setPendingPageRatio(within);
+    await this.host.renderChapter(chapter);
+    this.host.updateStatus();
+    this.host.app.workspace.requestSaveLayout();
+  }
+
+  async stepChapter(direction: -1 | 1): Promise<boolean> {
+    const split = this.host.getSplit();
+    if (!split) return false;
+    const chapterIndex = this.host.getChapterIndex();
+    const page = this.host.getPage();
+    const curTocIdx = this.currentTocIndex();
+    const curHeadingPage =
+      curTocIdx >= 0
+        ? (this.headingPages.find((hp) => hp.tocIndex === curTocIdx)?.page ?? null)
+        : null;
+    const step = computeChapterStepTarget({
+      direction,
+      chapterIndex,
+      chapterCount: split.chapters.length,
+      page,
+      toc: split.toc,
+      currentTocIndex: curTocIdx,
+      currentHeadingPage: curTocIdx >= 0 && split.toc[curTocIdx]?.chapter === chapterIndex ? curHeadingPage : null,
+    });
+    if (!step) return false;
+
+    this.pushHistoryCheckpoint();
+    if (step.kind === "page") {
+      this.goTo(step.page);
+      return true;
+    }
+    if (step.kind === "heading") {
+      this.goToTocEntry(step.entry);
+      return true;
+    }
+    this.onUserPageTurn();
+    this.clearPendingTargets();
+    await this.host.renderChapter(step.chapterIndex, { direction });
+    this.host.updateStatus();
+    this.host.app.workspace.requestSaveLayout();
+    return true;
+  }
+
+  getBookmarks(): BookmarkEntry[] {
+    const source = this.host.getSource();
+    if (!source) return [];
+    return this.host.plugin.getBookRecord(source.id)?.bookmarks ?? [];
+  }
+
+  hasBookmarkNearCurrent(): boolean {
+    const source = this.host.getSource();
+    if (!source || !this.host.isMeasured()) return false;
+    const totalPages = this.host.getTotalPages();
+    const ratio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+    const anchor = this.readingAnchor ?? this.captureAnchor();
+    return findNearbyBookmark(this.getBookmarks(), this.host.getChapterIndex(), ratio, anchor) !== null;
+  }
+
+  toggleCurrentBookmark(): boolean {
+    const source = this.host.getSource();
+    if (!source || !this.host.isMeasured()) return false;
+    const chapterIndex = this.host.getChapterIndex();
+    const totalPages = this.host.getTotalPages();
+    const pageRatio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+    const anchor = this.readingAnchor ?? this.captureAnchor();
+    const existing = findNearbyBookmark(this.getBookmarks(), chapterIndex, pageRatio, anchor);
+
+    if (existing) {
+      this.host.plugin.deleteBookBookmark(source.id, existing.id, true);
+      new Notice(t("reader.bookmarkRemovedNotice"));
+      this.host.updateStatus();
+      return false;
+    }
+
+    const section = this.resolveCurrentSectionTitle();
+    const pct = Math.round(this.globalProgress() * 100);
+    const label = section ? `${section} (${pct}%)` : `${source.title} (${pct}%)`;
+    const entry = createBookmarkEntry({
+      label,
+      chapterIndex,
+      pageRatio,
+      anchor,
+    });
+    this.host.plugin.saveBookBookmarks(source.id, entry, { title: source.title }, true);
+    new Notice(t("reader.bookmarkAddedNotice"));
+    this.host.updateStatus();
+    return true;
+  }
+
+  async jumpToBookmark(entry: BookmarkEntry): Promise<void> {
+    const source = this.host.getSource();
+    const split = this.host.getSplit();
+    if (!source || !split) return;
+    this.pushHistoryCheckpoint();
+    const targetChapter = Math.max(0, Math.min(entry.chapterIndex, split.chapters.length - 1));
+    this.onUserPageTurn();
+    this.clearPendingTargets();
+
+    if (targetChapter === this.host.getChapterIndex() && this.host.isMeasured()) {
+      const anchorPage = entry.anchor ? this.anchorPage(entry.anchor) : null;
+      const target = anchorPage ?? Math.round(entry.pageRatio * Math.max(0, this.host.getTotalPages() - 1));
+      this.goTo(target, true);
+      return;
+    }
+
+    if (entry.anchor) this.setPendingAnchor(entry.anchor, entry.pageRatio);
+    else this.setPendingPageRatio(entry.pageRatio);
+    await this.host.renderChapter(targetChapter);
     this.host.updateStatus();
     this.host.app.workspace.requestSaveLayout();
   }
@@ -714,9 +982,14 @@ export class ReaderNavigation {
 }
 
 export interface ReaderStatusHandles {
+  statusBar: HTMLDivElement;
+  scrubberEl: HTMLDivElement;
+  scrubberFillEl: HTMLDivElement;
+  scrubPreviewEl: HTMLDivElement;
   backBtn: HTMLButtonElement;
   prevBtn: HTMLButtonElement;
   nextBtn: HTMLButtonElement;
+  bookmarkBtn: HTMLButtonElement;
   tocBtn: HTMLButtonElement;
   layoutToggleBtn: HTMLButtonElement;
   layoutToggleIcon: HTMLSpanElement;
@@ -727,6 +1000,21 @@ export interface ReaderStatusHandles {
 
 export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandles {
   const statusBar = viewport.createDiv({ cls: "wf-reader-status" });
+  const scrubberEl = statusBar.createDiv({
+    cls: "wf-reader-scrubber",
+    attr: {
+      role: "slider",
+      tabindex: "0",
+      "aria-label": t("reader.scrubberAria"),
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+      "aria-valuenow": "0",
+    },
+  });
+  const scrubberFillEl = scrubberEl.createDiv({ cls: "wf-reader-scrubber-fill" });
+  const scrubPreviewEl = scrubberEl.createDiv({ cls: "wf-reader-scrub-preview" });
+  scrubPreviewEl.hidden = true;
+
   const navGroup = statusBar.createDiv({ cls: "wf-reader-status-group" });
   const attr = (label: string, extra?: Record<string, string>) => ({
     type: "button",
@@ -754,6 +1042,12 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
   const statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
 
   const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
+  const bookmarkBtn = rightGroup.createEl("button", {
+    cls: "wf-reader-layout-btn wf-reader-bookmark-btn clickable-icon",
+    attr: attr(t("reader.bookmarkAdd"), { "aria-pressed": "false" }),
+  });
+  setIcon(bookmarkBtn.createSpan({ cls: "wf-reader-layout-icon" }), "bookmark");
+
   const tocBtn = rightGroup.createEl("button", {
     cls: "wf-reader-layout-btn wf-reader-toc-btn clickable-icon",
     attr: attr(t("reader.openToc")),
@@ -769,9 +1063,14 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
   const layoutToggleText = layoutToggleBtn.createSpan({ cls: "wf-reader-layout-text" });
 
   return {
+    statusBar,
+    scrubberEl,
+    scrubberFillEl,
+    scrubPreviewEl,
     backBtn,
     prevBtn,
     nextBtn,
+    bookmarkBtn,
     tocBtn,
     layoutToggleBtn,
     layoutToggleIcon,
@@ -790,6 +1089,7 @@ export function updateReaderStatusBar(
     totalPages: number;
     isSpread: boolean;
     hasHistoryBack: boolean;
+    isBookmarked?: boolean;
     globalProgress: number;
     sectionTitle: string;
   }
@@ -801,6 +1101,7 @@ export function updateReaderStatusBar(
     totalPages,
     isSpread,
     hasHistoryBack,
+    isBookmarked = false,
     globalProgress,
     sectionTitle,
   } = params;
@@ -809,6 +1110,13 @@ export function updateReaderStatusBar(
   handles.nextBtn.disabled = chapterIndex >= chapterCount - 1 && page >= totalPages - 1;
   if (hasHistoryBack) handles.backBtn.removeAttribute("hidden");
   else handles.backBtn.setAttribute("hidden", "true");
+
+  handles.bookmarkBtn.classList.toggle("is-active", isBookmarked);
+  handles.bookmarkBtn.setAttribute("aria-pressed", isBookmarked ? "true" : "false");
+  handles.bookmarkBtn.setAttribute(
+    "aria-label",
+    isBookmarked ? t("reader.bookmarkRemove") : t("reader.bookmarkAdd")
+  );
 
   setIcon(handles.layoutToggleIcon, isSpread ? "book-open" : "file");
   handles.layoutToggleText.setText(isSpread ? t("reader.doubleShort") : t("reader.singleShort"));
@@ -821,6 +1129,10 @@ export function updateReaderStatusBar(
   handles.backBtn.setAttribute("aria-label", t("reader.historyBack"));
 
   const pct = Math.max(0, Math.min(100, Math.round(globalProgress * 100)));
+  if (!handles.scrubberEl.classList.contains("is-scrubbing")) {
+    handles.scrubberEl.setAttribute("aria-valuenow", String(pct));
+    handles.scrubberEl.setCssProps({ "--wf-scrub-pct": `${pct}%` });
+  }
   const pageSpan = isSpread
     ? `${page * 2 + 1}–${page * 2 + 2} / ${totalPages * 2}`
     : `${page + 1} / ${totalPages}`;

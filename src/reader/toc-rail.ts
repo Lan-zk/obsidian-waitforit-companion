@@ -24,6 +24,11 @@ export interface TocPreviewData {
   isMuted?: boolean;
 }
 
+export interface TocBookmarkItem {
+  id: string;
+  label: string;
+}
+
 export interface TocRailWidgetOptions<T extends TocDisplayEntry> {
   parentEl: HTMLElement;
   boundsEl?: HTMLElement;
@@ -32,8 +37,11 @@ export interface TocRailWidgetOptions<T extends TocDisplayEntry> {
   listClass?: string;
   maxTicks?: number;
   initiallyHidden?: boolean;
+  enableBookmarksTab?: boolean;
   onSelect: (entry: T, index: number, event: MouseEvent) => void;
   getPreview: (entry: T, index: number) => TocPreviewData;
+  onSelectBookmark?: (id: string) => void;
+  onDeleteBookmark?: (id: string) => void;
   onClose?: (refocus: boolean) => void;
 }
 
@@ -59,6 +67,12 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   readonly pinBtn: HTMLButtonElement;
   readonly closeBtn: HTMLButtonElement;
   readonly listEl: HTMLDivElement;
+  private readonly tabsEl: HTMLDivElement | null = null;
+  private readonly tocTabBtn: HTMLButtonElement | null = null;
+  private readonly bookmarksTabBtn: HTMLButtonElement | null = null;
+  private readonly bookmarksListEl: HTMLDivElement | null = null;
+  private activeTab: "toc" | "bookmarks" = "toc";
+  private bookmarks: readonly TocBookmarkItem[] = [];
 
   private readonly boundsEl: HTMLElement;
   private readonly maxTicks: number;
@@ -143,10 +157,39 @@ export class TocRailWidget<T extends TocDisplayEntry> {
     });
 
     const listCls = options.listClass ? `wf-toc-list ${options.listClass}` : "wf-toc-list";
+    if (options.enableBookmarksTab) {
+      this.tabsEl = this.cardEl.createDiv({ cls: "wf-toc-tabs" });
+      this.tocTabBtn = this.tabsEl.createEl("button", {
+        cls: "wf-toc-tab is-active",
+        text: t("reader.tocTitle"),
+        attr: { type: "button" },
+      });
+      this.bookmarksTabBtn = this.tabsEl.createEl("button", {
+        cls: "wf-toc-tab",
+        text: t("reader.bookmarksTab"),
+        attr: { type: "button" },
+      });
+      this.tocTabBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        this.switchTab("toc");
+      });
+      this.bookmarksTabBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        this.switchTab("bookmarks");
+      });
+    }
+
     this.listEl = this.cardEl.createDiv({
       cls: listCls,
       attr: { role: "listbox" },
     });
+
+    if (options.enableBookmarksTab) {
+      this.bookmarksListEl = this.cardEl.createDiv({
+        cls: "wf-toc-bookmarks-list",
+      });
+      this.bookmarksListEl.hidden = true;
+    }
 
     this.bindEvents();
   }
@@ -420,6 +463,56 @@ export class TocRailWidget<T extends TocDisplayEntry> {
       tickEl.classList.toggle("is-active", i === this.activeTickIndex);
       tickEl.classList.toggle("is-past", this.activeTickIndex >= 0 && i < this.activeTickIndex);
       tickEl.classList.toggle("is-hovered", i === this.hoveredTickIndex);
+    }
+  }
+
+  setBookmarks(items: readonly TocBookmarkItem[]): void {
+    this.bookmarks = items;
+    if (this.bookmarksTabBtn) {
+      this.bookmarksTabBtn.setText(
+        items.length > 0 ? `${t("reader.bookmarksTab")} (${items.length})` : t("reader.bookmarksTab")
+      );
+    }
+    this.renderBookmarksList();
+  }
+
+  private switchTab(tab: "toc" | "bookmarks"): void {
+    this.activeTab = tab;
+    const isToc = tab === "toc";
+    this.listEl.hidden = !isToc;
+    if (this.bookmarksListEl) this.bookmarksListEl.hidden = isToc;
+    this.tocTabBtn?.classList.toggle("is-active", isToc);
+    this.bookmarksTabBtn?.classList.toggle("is-active", !isToc);
+  }
+
+  private renderBookmarksList(): void {
+    if (!this.bookmarksListEl) return;
+    this.bookmarksListEl.empty();
+    if (this.bookmarks.length === 0) {
+      this.bookmarksListEl.createDiv({ cls: "wf-reader-toc-empty", text: t("reader.bookmarksEmpty") });
+      return;
+    }
+    for (const bm of this.bookmarks) {
+      const row = this.bookmarksListEl.createDiv({ cls: "wf-toc-bookmark-row" });
+      const btn = row.createEl("button", {
+        cls: "wf-toc-bookmark-btn",
+        text: bm.label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        if (!this.pinned) this.close(false);
+        this.options.onSelectBookmark?.(bm.id);
+      });
+      const delBtn = row.createEl("button", {
+        cls: "wf-toc-bookmark-del",
+        text: "×",
+        attr: { type: "button", "aria-label": t("reader.bookmarkDelete") },
+      });
+      delBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        this.options.onDeleteBookmark?.(bm.id);
+      });
     }
   }
 

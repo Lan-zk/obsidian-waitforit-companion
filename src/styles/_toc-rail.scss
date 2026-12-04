@@ -350,6 +350,95 @@ button.wf-md-toc-preview-expand svg {
   display: none;
 }
 
+.wf-toc-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex: none;
+}
+
+button.wf-toc-tab {
+  appearance: none;
+  flex: 1;
+  height: auto;
+  padding: 0.36rem 0.5rem;
+  background-color: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-interface-theme, var(--font-interface));
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+button.wf-toc-tab.is-active {
+  color: var(--text-normal);
+  border-bottom-color: var(--wf-ink, var(--text-normal));
+  box-shadow: none;
+}
+
+.wf-toc-bookmarks-list {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0.35rem 0;
+}
+
+.wf-toc-bookmarks-list[hidden],
+.wf-toc-list[hidden] {
+  display: none;
+}
+
+.wf-toc-bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-inline-end: 0.35rem;
+}
+
+button.wf-toc-bookmark-btn {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0.42rem 0.75rem;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-align: start;
+  font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+  font-size: 0.84rem;
+  color: var(--text-normal);
+  cursor: pointer;
+  white-space: normal;
+}
+
+button.wf-toc-bookmark-btn:hover {
+  background-color: var(--background-modifier-hover, rgb(0 0 0 / 0.04));
+  box-shadow: none;
+}
+
+button.wf-toc-bookmark-del {
+  appearance: none;
+  flex: none;
+  height: auto;
+  padding: 0.15rem 0.35rem;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-faint, var(--text-muted));
+  cursor: pointer;
+}
+
+button.wf-toc-bookmark-del:hover {
+  color: var(--text-error, #b85d53);
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .wf-md-toc-host.is-modal-open {
   left: 50%;
   top: 50%;

@@ -23,6 +23,7 @@ const EN_MESSAGES = {
   "cmd.saveExcerpt": "Save selection as excerpt",
   "cmd.openReadingShelf": "Open reading shelf",
   "cmd.continueLastReading": "Continue last reading",
+  "cmd.toggleBookBookmark": "Toggle bookmark on current page",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -120,6 +121,14 @@ const EN_MESSAGES = {
   "reader.searchPrev": "Previous match",
   "reader.searchNext": "Next match",
   "reader.searchClose": "Close search",
+  "reader.bookmarkAdd": "Add bookmark",
+  "reader.bookmarkRemove": "Remove bookmark",
+  "reader.bookmarkAddedNotice": "Bookmark added",
+  "reader.bookmarkRemovedNotice": "Bookmark removed",
+  "reader.bookmarksTab": "Bookmarks",
+  "reader.bookmarksEmpty": "No bookmarks saved for this book yet.",
+  "reader.bookmarkDelete": "Delete bookmark",
+  "reader.scrubberAria": "Reading progress bar",
 
   // Reading shelf
   "shelf.title": "Reading shelf",
@@ -244,6 +253,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.saveExcerpt": "将当前选中文本保存为书摘",
   "cmd.openReadingShelf": "打开书架面板",
   "cmd.continueLastReading": "继续上次阅读",
+  "cmd.toggleBookBookmark": "在当前页添加 / 移除书签",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -341,6 +351,14 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "reader.searchPrev": "上一个匹配",
   "reader.searchNext": "下一个匹配",
   "reader.searchClose": "关闭搜索",
+  "reader.bookmarkAdd": "添加书签",
+  "reader.bookmarkRemove": "移除书签",
+  "reader.bookmarkAddedNotice": "已添加书签",
+  "reader.bookmarkRemovedNotice": "已移除书签",
+  "reader.bookmarksTab": "书签",
+  "reader.bookmarksEmpty": "这本书尚未添加书签。",
+  "reader.bookmarkDelete": "删除书签",
+  "reader.scrubberAria": "阅读进度拖拽条",
 
   // Reading shelf
   "shelf.title": "书架与续读",

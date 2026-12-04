@@ -67,6 +67,7 @@ export interface ScopeHost {
   openSearch(): void;
   goNext(instant?: boolean): Promise<boolean>;
   goPrevious(instant?: boolean): Promise<boolean>;
+  stepChapter(direction: -1 | 1): Promise<boolean>;
   goHistoryBack(): Promise<void>;
   goHistoryForward(): Promise<void>;
   toggleToc(): void;
@@ -146,6 +147,8 @@ export function createReaderScope(
 
   bindKey(["Alt"], "ArrowLeft", () => void host.goHistoryBack());
   bindKey(["Alt"], "ArrowRight", () => void host.goHistoryForward());
+  bindKey(["Shift"], "ArrowRight", () => void host.stepChapter(1));
+  bindKey(["Shift"], "ArrowLeft", () => void host.stepChapter(-1));
 
   for (const overlayKey of ["ArrowUp", "ArrowDown", "Enter"] as const) {
     scope.register([], overlayKey, (event: KeyboardEvent) => {

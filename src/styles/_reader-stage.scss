@@ -205,6 +205,7 @@ body.e-ink .wf-reader-content {
 
 /* Quiet editorial colophon bar */
 .wf-reader-status {
+  position: relative;
   height: var(--wf-book-status-height);
   width: var(--wf-stage-width, 100%);
   max-width: calc(100% - 2rem);
@@ -348,6 +349,80 @@ body.e-ink .wf-reader-content {
 .wf-reader-nav-btn:disabled {
   opacity: 0.28;
   cursor: default;
+}
+
+/* Interactive progress scrubber along colophon top hairline */
+.wf-reader-scrubber {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 9px;
+  cursor: pointer;
+  touch-action: none;
+  z-index: 4;
+}
+
+.wf-reader-scrubber::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background-color: transparent;
+}
+
+.wf-reader-scrubber-fill {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  height: 2px;
+  width: var(--wf-scrub-pct, 0%);
+  background-color: color-mix(in oklch, var(--wf-ink, var(--text-normal)) 55%, transparent);
+  transition: height 120ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.wf-reader-scrubber:is(:hover, .is-scrubbing) .wf-reader-scrubber-fill {
+  height: 3px;
+  top: 2px;
+  background-color: var(--wf-ink, var(--text-normal));
+}
+
+.wf-reader-scrub-preview {
+  position: absolute;
+  bottom: 14px;
+  left: clamp(48px, var(--wf-scrub-pct, 0%), calc(100% - 48px));
+  transform: translateX(-50%);
+  padding: 0.22rem 0.55rem;
+  max-width: min(260px, 72vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background-color: var(--wf-paper, var(--modal-background, var(--background-primary, #faf9f6)));
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: var(--wf-menu-shadow, 0 6px 18px rgb(25 24 22 / 0.12));
+  font-family: var(--font-interface-theme, var(--font-interface));
+  font-size: 0.72rem;
+  pointer-events: none;
+}
+
+.wf-reader-scrub-preview[hidden] {
+  display: none;
+}
+
+body.e-ink .wf-reader-scrub-preview {
+  box-shadow: none;
+  border-color: var(--wf-ink, var(--text-normal));
+}
+
+.wf-reader-bookmark-btn.is-active {
+  color: var(--wf-ink, var(--text-normal));
+}
+
+.wf-reader-bookmark-btn.is-active svg {
+  fill: currentcolor;
 }
 
 /* Inline footnote trigger chips inside book reader */

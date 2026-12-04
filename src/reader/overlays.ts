@@ -7,7 +7,7 @@ import { Component, MarkdownRenderer, setIcon, type App } from "obsidian";
 import { t } from "../i18n";
 import type { TocEntry } from "./chapters";
 import type { SearchHit } from "./search";
-import { TocRailWidget, type TocPreviewData } from "./toc-rail";
+import { TocRailWidget, type TocBookmarkItem, type TocPreviewData } from "./toc-rail";
 
 export class BookTocRail {
   private readonly widget: TocRailWidget<TocEntry>;
@@ -16,7 +16,11 @@ export class BookTocRail {
     viewport: HTMLElement,
     onSelect: (entry: TocEntry) => void,
     onClose?: (refocus: boolean) => void,
-    getPreview?: (entry: TocEntry, index: number) => TocPreviewData
+    getPreview?: (entry: TocEntry, index: number) => TocPreviewData,
+    bookmarkHooks?: {
+      onSelectBookmark: (id: string) => void;
+      onDeleteBookmark: (id: string) => void;
+    }
   ) {
     this.widget = new TocRailWidget<TocEntry>({
       parentEl: viewport,
@@ -24,6 +28,7 @@ export class BookTocRail {
       hostClass: "wf-reader-toc-host",
       cardClass: "wf-reader-toc",
       initiallyHidden: true,
+      enableBookmarksTab: Boolean(bookmarkHooks),
       onSelect: (entry) => onSelect(entry),
       getPreview:
         getPreview ??
@@ -32,8 +37,14 @@ export class BookTocRail {
           excerpt: t("reader.tocEmptySection"),
           isMuted: true,
         })),
+      onSelectBookmark: bookmarkHooks?.onSelectBookmark,
+      onDeleteBookmark: bookmarkHooks?.onDeleteBookmark,
       onClose,
     });
+  }
+
+  setBookmarks(items: readonly TocBookmarkItem[]): void {
+    this.widget.setBookmarks(items);
   }
 
   setEntries(entries: readonly TocEntry[], activeIndex: number): void {
