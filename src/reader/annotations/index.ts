@@ -1,0 +1,301 @@
+import { scanHeadings } from "../chapters";
+import { parseFootnoteMeta } from "../footnotes";
+import { matchFenceLine, stripFrontmatter, type FenceState } from "../markdown-utils";
+import {
+  FN_DEF_RE,
+  buildMarkdownSourceMap,
+  detectFrontmatterEndLine,
+  splitLinesWithOffsets,
+} from "./source-map";
+import type {
+  AnnotationDigestMeta,
+  AnnotationRecord,
+  HighlightColor,
+  MarkdownSourceMap,
+} from "./types";
+
+export * from "./types";
+export * from "./source-map";
+export * from "./mutator";
+
+interface HeadingSpot {
+  line: number;
+  offset: number;
+  text: string;
+}
+
+function buildHeadingIndex(raw: string): HeadingSpot[] {
+  const lines = splitLinesWithOffsets(raw);
+  const offset = detectFrontmatterEndLine(raw, lines);
+  const bodyLines = lines.slice(offset).map((l) => l.text);
+  const headings = scanHeadings(bodyLines);
+  return headings.map((h) => {
+    const absLine = offset + h.line;
+    return {
+      line: absLine,
+      offset: lines[absLine]?.start ?? raw.length,
+      text: h.text,
+    };
+  });
+}
+
+function findLineForOffset(lines: ReturnType<typeof splitLinesWithOffsets>, offset: number): number {
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].start <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return Math.max(0, hi);
+}
+
+function findNearestHeading(headings: readonly HeadingSpot[], offset: number): HeadingSpot | null {
+  let active: HeadingSpot | null = null;
+  for (const h of headings) {
+    if (h.offset <= offset) active = h;
+    else break;
+  }
+  return active;
+}
+
+function plainTextAt(map: MarkdownSourceMap, plainStart: number, plainEnd: number): {
+  quote: string;
+  prefix: string;
+  hint: number;
+} {
+  const quote = map.plain.slice(plainStart, plainEnd).trim();
+  const prefix = map.plain.slice(Math.max(0, plainStart - 48), plainStart);
+  const hint = map.plain.length > 0 ? plainStart / map.plain.length : 0;
+  return { quote, prefix, hint };
+}
+
+function findContextQuoteForOffset(raw: string, map: MarkdownSourceMap, offset: number): {
+  plainStart: number;
+  quote: string;
+  prefix: string;
+  hint: number;
+} {
+  let bestIdx = 0;
+  for (let i = 0; i < map.sourceEnd.length; i++) {
+    if (map.sourceEnd[i] <= offset) bestIdx = i + 1;
+    else break;
+  }
+  const end = Math.min(map.plain.length, Math.max(1, bestIdx));
+  const start = Math.max(0, end - 72);
+  const rawSnippet = map.plain.slice(start, end).trim();
+  const fallback = raw.slice(Math.max(0, offset - 72), offset).replace(/\s+/g, " ").trim();
+  return {
+    plainStart: start,
+    quote: rawSnippet || fallback,
+    prefix: map.plain.slice(Math.max(0, start - 48), start),
+    hint: map.plain.length > 0 ? start / map.plain.length : 0,
+  };
+}
+
+/**
+ * Extracts a structured annotation index (highlights, underlines, and `[^r-N]` notes)
+ * from raw Markdown, attaching nearest heading, color, line number, offsets, and TextAnchor.
+ */
+export function extractAnnotationsIndex(
+  rawMarkdown: string,
+  options: { filePath?: string; includeAllFootnotes?: boolean } = {}
+): AnnotationRecord[] {
+  const map = buildMarkdownSourceMap(rawMarkdown);
+  const lines = splitLinesWithOffsets(rawMarkdown);
+  const headings = buildHeadingIndex(rawMarkdown);
+  const fnMeta = parseFootnoteMeta(stripFrontmatter(rawMarkdown));
+  const startLine = detectFrontmatterEndLine(rawMarkdown, lines);
+
+  const attachedLabels = new Set<string>();
+  const records: AnnotationRecord[] = [];
+  let seq = 0;
+
+  for (const span of map.spans) {
+    if (span.kind !== "highlight" && span.kind !== "underline") continue;
+    const { quote, prefix, hint } = plainTextAt(map, span.plainStart, span.plainEnd);
+    if (!quote) continue;
+
+    // Check if an annotation footnote `[^r-N]` is immediately attached after this span
+    let attachedLabel: string | null = null;
+    let attachedNote: string | null = null;
+    const afterSpan = rawMarkdown.slice(span.closeEnd);
+    const fnAfter = afterSpan.match(/^\[\^(r-\d+)\](?!:)/);
+    if (fnAfter && !attachedLabels.has(fnAfter[1])) {
+      const lbl = fnAfter[1];
+      attachedLabel = lbl;
+      attachedNote = fnMeta.notes.get(lbl) ?? null;
+      attachedLabels.add(lbl);
+    }
+
+    const line = findLineForOffset(lines, span.openStart);
+    const heading = findNearestHeading(headings, span.openStart);
+    seq += 1;
+    records.push({
+      id: `ann-${seq}`,
+      kind: span.kind,
+      color: span.kind === "highlight" ? (span.color ?? "plain") : null,
+      quote,
+      noteText: attachedNote,
+      footnoteLabel: attachedLabel,
+      heading: heading?.text ?? null,
+      headingLine: heading?.line ?? null,
+      line,
+      rawStart: span.openStart,
+      rawEnd: attachedLabel ? span.closeEnd + fnAfter![0].length : span.closeEnd,
+      hint,
+      anchor: { v: 1, quote: quote.slice(0, 96), prefix, hint },
+      ...(options.filePath ? { filePath: options.filePath } : {}),
+    });
+  }
+
+  // Scan standalone `[^r-N]` (or all footnotes if requested) outside code fences / definitions
+  let fence: FenceState | null = null;
+  for (let li = startLine; li < lines.length; li++) {
+    const lineObj = lines[li];
+    const lineText = lineObj.text;
+    const step = matchFenceLine(lineText, fence);
+    if (step === "close") {
+      fence = null;
+      continue;
+    }
+    if (step) {
+      fence = step;
+      continue;
+    }
+    if (fence || FN_DEF_RE.test(lineText) || !lineText.includes("[^")) continue;
+
+    const parts = lineText.split(/(`+[^`]*`+)/);
+    let col = 0;
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      if (p % 2 === 0) {
+        const re = /\[\^([^\]\s]+)\](?!:)/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(part)) !== null) {
+          const label = m[1];
+          const isReaderNote = /^r-\d+$/.test(label);
+          if (!isReaderNote && !options.includeAllFootnotes) continue;
+          if (attachedLabels.has(label)) continue;
+
+          const noteText = fnMeta.notes.get(label) ?? "";
+          if (!noteText.trim()) continue;
+          attachedLabels.add(label);
+
+          const rawStart = lineObj.start + col + m.index;
+          const rawEnd = rawStart + m[0].length;
+          const ctx = findContextQuoteForOffset(rawMarkdown, map, rawStart);
+          const heading = findNearestHeading(headings, rawStart);
+          seq += 1;
+          records.push({
+            id: `ann-${seq}`,
+            kind: "note",
+            color: null,
+            quote: ctx.quote,
+            noteText,
+            footnoteLabel: label,
+            heading: heading?.text ?? null,
+            headingLine: heading?.line ?? null,
+            line: li,
+            rawStart,
+            rawEnd,
+            hint: ctx.hint,
+            anchor: {
+              v: 1,
+              quote: ctx.quote.slice(0, 96),
+              prefix: ctx.prefix,
+              hint: ctx.hint,
+            },
+            ...(options.filePath ? { filePath: options.filePath } : {}),
+          });
+        }
+      }
+      col += part.length;
+    }
+  }
+
+  records.sort((a, b) => a.rawStart - b.rawStart);
+  return records;
+}
+
+const DEFAULT_COLOR_LABELS: Record<HighlightColor, string> = {
+  plain: "Plain",
+  red: "Red",
+  orange: "Orange",
+  yellow: "Yellow",
+  green: "Green",
+  blue: "Blue",
+  purple: "Purple",
+};
+
+/** Formats an annotation index into a clean standard Markdown reading digest with frontmatter and backlinks. */
+export function renderAnnotationsDigest(
+  records: readonly AnnotationRecord[],
+  meta: AnnotationDigestMeta
+): string {
+  const exportedAt = meta.exportedAt ?? new Date().toISOString();
+  const colorNames = meta.colorNames ?? DEFAULT_COLOR_LABELS;
+  const untitled = meta.untitledSection ?? "Overview";
+  const underlineLabel = meta.underlineLabel ?? "Underline";
+  const noteLabel = meta.noteLabel ?? "Note";
+
+  const lines: string[] = [
+    "---",
+    `source: "${meta.sourceLink.replace(/"/g, '\\"')}"`,
+    `exported_at: "${exportedAt}"`,
+    `annotation_count: ${records.length}`,
+    "waitforit_digest: true",
+    "---",
+    "",
+    `# ${meta.title}`,
+    "",
+  ];
+
+  if (records.length === 0) {
+    return lines.join("\n");
+  }
+
+  const groups = new Map<string, AnnotationRecord[]>();
+  for (const rec of records) {
+    const key = rec.heading?.trim() || "";
+    const list = groups.get(key) ?? [];
+    list.push(rec);
+    groups.set(key, list);
+  }
+
+  const baseTarget = meta.sourceLink.replace(/^\[\[|\]\]$/g, "").split("|")[0];
+  for (const [heading, items] of groups.entries()) {
+    const sectionTitle = heading || untitled;
+    const linkTarget = heading ? `[[${baseTarget}#${heading}]]` : `[[${baseTarget}]]`;
+    lines.push(`## ${sectionTitle}`, "");
+
+    for (const rec of items) {
+      const badges: string[] = [];
+      if (rec.kind === "highlight" && rec.color) {
+        badges.push(colorNames[rec.color]);
+      } else if (rec.kind === "underline") {
+        badges.push(underlineLabel);
+      } else if (rec.kind === "note") {
+        badges.push(noteLabel);
+      }
+      if (rec.footnoteLabel && rec.kind !== "note") {
+        badges.push(`${noteLabel} ^${rec.footnoteLabel}`);
+      }
+
+      const tagSuffix = badges.length > 0 ? ` *(${badges.join(" · ")})*` : "";
+      if (rec.quote) {
+        lines.push(`> ${rec.quote.replace(/\n+/g, "\n> ")}`);
+        lines.push(`> — ${linkTarget}${tagSuffix}`);
+      } else {
+        lines.push(`- ${linkTarget}${tagSuffix}`);
+      }
+
+      if (rec.noteText?.trim()) {
+        lines.push("", rec.noteText.trim());
+      }
+      lines.push("");
+    }
+  }
+
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}

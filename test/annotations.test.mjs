@@ -168,3 +168,75 @@ test("addFootnoteAnnotation, updateFootnoteAnnotation, and deleteFootnoteAnnotat
   const deleted = deleteFootnoteAnnotation(updated, "r-1");
   assert.equal(deleted, "==🟢Main thesis== here[^1].\n\n[^1]: Existing note.");
 });
+
+test("extractAnnotationsIndex extracts highlights, underlines, attached & standalone [^r-N] notes with headings", async () => {
+  const { extractAnnotationsIndex, renderAnnotationsDigest } = await loadAnnotationsModule();
+  const raw = [
+    "---",
+    "title: Specimen",
+    "---",
+    "",
+    "# Chapter One",
+    "",
+    "Plain ==pencil wash== and ==🔴cinnabar quote==[^r-1] and <u>underlined phrase</u>.",
+    "",
+    "```md",
+    "==ignored inside fence==[^r-99]",
+    "```",
+    "",
+    "## Section Two",
+    "",
+    "An ordinary author note[^1] and a reader margin note[^r-2].",
+    "",
+    "[^1]: Author reference",
+    "[^r-1]: Attached cinnabar commentary",
+    "[^r-2]: Standalone margin thought",
+  ].join("\n");
+
+  const records = extractAnnotationsIndex(raw, { filePath: "notes/specimen.md" });
+  assert.equal(records.length, 4);
+
+  assert.equal(records[0].kind, "highlight");
+  assert.equal(records[0].color, "plain");
+  assert.equal(records[0].quote, "pencil wash");
+  assert.equal(records[0].heading, "Chapter One");
+  assert.equal(records[0].line, 6);
+
+  assert.equal(records[1].kind, "highlight");
+  assert.equal(records[1].color, "red");
+  assert.equal(records[1].footnoteLabel, "r-1");
+  assert.equal(records[1].noteText, "Attached cinnabar commentary");
+  assert.equal(records[1].heading, "Chapter One");
+
+  assert.equal(records[2].kind, "underline");
+  assert.equal(records[2].color, null);
+  assert.equal(records[2].quote, "underlined phrase");
+
+  assert.equal(records[3].kind, "note");
+  assert.equal(records[3].footnoteLabel, "r-2");
+  assert.equal(records[3].noteText, "Standalone margin thought");
+  assert.equal(records[3].heading, "Section Two");
+  assert.equal(records[3].line, 14);
+
+  const digest = renderAnnotationsDigest(records, {
+    title: "Specimen Digest",
+    sourceLink: "notes/specimen.md",
+    exportedAt: "2026-12-04T00:00:00Z",
+  });
+  assert.ok(digest.includes('source: "notes/specimen.md"'));
+  assert.ok(digest.includes("annotation_count: 4"));
+  assert.ok(digest.includes("## Chapter One"));
+  assert.ok(digest.includes("## Section Two"));
+  assert.ok(digest.includes("[[notes/specimen.md#Chapter One]]"));
+  assert.ok(digest.includes("Attached cinnabar commentary"));
+  assert.ok(digest.includes("Standalone margin thought"));
+  assert.ok(!digest.includes("Author reference"));
+
+  const emptyDigest = renderAnnotationsDigest([], {
+    title: "Empty",
+    sourceLink: "notes/empty.md",
+    exportedAt: "2026-12-04T00:00:00Z",
+  });
+  assert.ok(emptyDigest.includes("annotation_count: 0"));
+  assert.ok(!emptyDigest.includes("## "));
+});

@@ -228,28 +228,36 @@ export class BookReaderView extends ItemView {
     this.annotationSession = new AnnotationSession({
       plugin: this.plugin,
       hostEl: viewport,
-      getContentEl: () => this.content,
-      getFile: () => this.currentFile,
-      getHint: () => this.nav.globalProgress(),
-      resolveFootnoteLabel: (marker) => {
-        const footnotes = this.source?.getFootnotes(this.chapterIndex) ?? null;
-        if (!footnotes) return null;
-        const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
-        return Number.isFinite(num) && num >= 1 ? (footnotes.labels[num - 1] ?? null) : null;
+      adapter: {
+        getFile: () => this.currentFile,
+        getContainerEl: () => this.content,
+        getHint: () => this.nav.globalProgress(),
+        resolveFootnoteLabel: (marker) => {
+          const footnotes = this.source?.getFootnotes(this.chapterIndex) ?? null;
+          if (!footnotes) return null;
+          const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
+          return Number.isFinite(num) && num >= 1 ? (footnotes.labels[num - 1] ?? null) : null;
+        },
+        beforeMutation: () => this.nav.retainLayoutAnchor(),
+        refreshAfterMutation: async () => {
+          this.clearModifyTimer();
+          await this.reloadModifiedFile();
+        },
+        scrollToLine: async (line, anchor) => {
+          if (!this.source) return;
+          const ratio = anchor?.hint ?? null;
+          await this.openBookSource(this.source, { chapterIndex: this.chapterIndex, pageRatio: ratio, anchor: anchor ?? null });
+          void line;
+        },
+        focus: () => this.viewport?.focus(),
+        onToolbarStateChange: (active, enabled) => this.syncAnnotationActionState(active, enabled),
       },
-      onBeforeMutate: () => this.nav.retainLayoutAnchor(),
-      onAfterMutate: async () => {
-        this.clearModifyTimer();
-        await this.reloadModifiedFile();
-      },
-      onRefocus: () => this.viewport?.focus(),
-      onToolbarStateChange: (active, enabled) => this.syncAnnotationActionState(active, enabled),
     });
     this.syncAnnotationActionState(this.annotationSession.isToolbarActive(), this.annotationSession.isEnabled());
 
     this.searchOverlay = new SearchOverlay(
       viewport,
-      (query) => this.nav.searchBook(query),
+      (q) => this.nav.searchBook(q),
       (hit) => this.nav.goToSearchHit(hit),
       () => {
         this.nav.clearSearchTarget();
@@ -274,46 +282,27 @@ export class BookReaderView extends ItemView {
     });
     this.gestures.attach(viewport);
 
-    this.registerEvent(
-      this.app.workspace.on("css-change", () => {
-        this.nav.retainLayoutAnchor();
-        this.paginator.invalidateLayoutKey();
-        this.paginator.requestMeasure();
-      })
-    );
-    this.registerEvent(
-      this.app.vault.on("modify", (f) => this.source?.matchesFile(f) && this.scheduleLiveReload())
-    );
-    this.registerEvent(
-      this.app.vault.on("rename", (f, oldPath) => {
-        if (f instanceof TFile && this.source?.matchesFile(f)) {
-          if (oldPath) this.plugin.renameReadingPosition(oldPath, f.path);
-          const titleEl = this.content?.querySelector<HTMLElement>(".wf-reader-doc-title");
-          if (titleEl) titleEl.setText(f.basename);
-          (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
-          this.updateStatus();
-          this.app.workspace.requestSaveLayout();
-        }
-      })
-    );
-    this.registerEvent(
-      this.app.vault.on("delete", (f) => {
-        if (this.source?.matchesFile(f) && f === this.source.primaryFile) {
-          this.source = null;
-          this.leaf.detach();
-        }
-      })
-    );
+    this.registerEvent(this.app.workspace.on("css-change", () => (this.nav.retainLayoutAnchor(), this.paginator.invalidateLayoutKey(), this.paginator.requestMeasure())));
+    this.registerEvent(this.app.vault.on("modify", (f) => this.source?.matchesFile(f) && this.scheduleLiveReload()));
+    this.registerEvent(this.app.vault.on("rename", (f, oldPath) => {
+      if (f instanceof TFile && this.source?.matchesFile(f)) {
+        if (oldPath) this.plugin.renameReadingPosition(oldPath, f.path);
+        const titleEl = this.content?.querySelector<HTMLElement>(".wf-reader-doc-title");
+        if (titleEl) titleEl.setText(f.basename);
+        (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+        this.updateStatus();
+        this.app.workspace.requestSaveLayout();
+      }
+    }));
+    this.registerEvent(this.app.vault.on("delete", (f) => {
+      if (this.source?.matchesFile(f) && f === this.source.primaryFile) {
+        this.source = null;
+        this.leaf.detach();
+      }
+    }));
 
     this.bindWindow(this.containerEl.win);
-    this.register(
-      this.containerEl.onWindowMigrated((win) => {
-        this.bindWindow(win);
-        this.nav.retainLayoutAnchor();
-        this.paginator.invalidateLayoutKey();
-        this.paginator.requestMeasure();
-      })
-    );
+    this.register(this.containerEl.onWindowMigrated((win) => (this.bindWindow(win), this.nav.retainLayoutAnchor(), this.paginator.invalidateLayoutKey(), this.paginator.requestMeasure())));
   }
 
   private readonly onDocSelectionChange = (): void => {

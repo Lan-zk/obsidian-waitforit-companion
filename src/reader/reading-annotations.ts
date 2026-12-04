@@ -18,6 +18,7 @@ import {
   removeHighlight,
   removeUnderline,
   updateFootnoteAnnotation,
+  type AnnotationHostAdapter,
   type HighlightColor,
   type SourceRangeMatch,
 } from "./annotations";
@@ -38,14 +39,7 @@ import { extractFootnoteRefDescriptor } from "./sidenotes";
 export interface AnnotationSessionOptions {
   plugin: WaitforitCompanionPlugin;
   hostEl: HTMLElement;
-  getContentEl: () => HTMLElement | null;
-  getFile: () => TFile | null;
-  getHint: () => number;
-  resolveFootnoteLabel: (marker: HTMLElement, rawMarkdown: string) => string | null;
-  onBeforeMutate?: () => void;
-  onAfterMutate?: (file: TFile) => void | Promise<void>;
-  onRefocus?: () => void;
-  onToolbarStateChange?: (active: boolean, enabled: boolean) => void;
+  adapter: AnnotationHostAdapter;
 }
 
 /**
@@ -79,7 +73,7 @@ export class AnnotationSession {
           opts.plugin.syncAnnotationToolbars();
         },
         onStateChange: ({ enabled, expanded, mode }) => {
-          opts.onToolbarStateChange?.(enabled && (expanded || mode !== "browse"), enabled);
+          opts.adapter.onToolbarStateChange?.(enabled && (expanded || mode !== "browse"), enabled);
         },
       },
       {
@@ -134,6 +128,10 @@ export class AnnotationSession {
     return this.isEnabled() && (this.topBar.isExpanded() || this.topBar.getMode() !== "browse");
   }
 
+  getAdapter(): AnnotationHostAdapter {
+    return this.opts.adapter;
+  }
+
   isNotePopoverOpen(): boolean {
     return this.notePopover.isOpen();
   }
@@ -173,18 +171,18 @@ export class AnnotationSession {
   handleEscape(): boolean {
     if (this.notePopover.isOpen()) {
       this.notePopover.close();
-      this.opts.onRefocus?.();
+      this.opts.adapter.focus?.();
       return true;
     }
     if (this.floatBar.isOpen()) {
       this.floatBar.hide();
       this.clearBrowserSelection();
-      this.opts.onRefocus?.();
+      this.opts.adapter.focus?.();
       return true;
     }
     if (this.topBar.getMode() !== "browse") {
       this.topBar.setMode("browse", true);
-      this.opts.onRefocus?.();
+      this.opts.adapter.focus?.();
       return true;
     }
     return false;
@@ -211,7 +209,7 @@ export class AnnotationSession {
 
   evaluateCurrentSelection(triggerPenAction: boolean): void {
     if (!this.isEnabled() || this.mutating || this.notePopover.isOpen()) return;
-    const contentEl = this.opts.getContentEl();
+    const contentEl = this.opts.adapter.getContainerEl();
     if (!contentEl) {
       this.floatBar.hide();
       this.activeSelection = null;
@@ -219,7 +217,7 @@ export class AnnotationSession {
     }
 
     const sel = this.win.getSelection();
-    const extracted = extractSelectionFromContainer(contentEl, sel, this.opts.getHint());
+    const extracted = extractSelectionFromContainer(contentEl, sel, this.opts.adapter.getHint());
     if (!extracted) {
       this.activeSelection = null;
       this.floatBar.hide();
@@ -246,9 +244,9 @@ export class AnnotationSession {
 
   handleContextMenu(event: MouseEvent): boolean {
     if (!this.isEnabled()) return false;
-    const contentEl = this.opts.getContentEl();
+    const contentEl = this.opts.adapter.getContainerEl();
     if (!contentEl) return false;
-    const target = inspectContextTarget(contentEl, event, this.opts.getHint());
+    const target = inspectContextTarget(contentEl, event, this.opts.adapter.getHint());
     if (!target) return false;
 
     event.preventDefault();
@@ -324,19 +322,19 @@ export class AnnotationSession {
         });
       },
       onClose: () => {
-        this.opts.onRefocus?.();
+        this.opts.adapter.focus?.();
       },
     });
   }
 
   async openEditFootnoteForMarker(marker: HTMLElement): Promise<void> {
-    const file = this.opts.getFile();
+    const file = this.opts.adapter.getFile();
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;
     }
     const raw = await this.opts.plugin.app.vault.cachedRead(file);
-    const label = this.opts.resolveFootnoteLabel(marker, raw);
+    const label = this.opts.adapter.resolveFootnoteLabel(marker, raw);
     if (!label) return;
 
     const meta = parseFootnoteMeta(stripFrontmatter(raw));
@@ -357,19 +355,19 @@ export class AnnotationSession {
         await this.mutateFile(file, (latestRaw) => deleteFootnoteAnnotation(latestRaw, label));
       },
       onClose: () => {
-        this.opts.onRefocus?.();
+        this.opts.adapter.focus?.();
       },
     });
   }
 
   async deleteFootnoteForMarker(marker: HTMLElement): Promise<void> {
-    const file = this.opts.getFile();
+    const file = this.opts.adapter.getFile();
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;
     }
     const raw = await this.opts.plugin.app.vault.cachedRead(file);
-    const label = this.opts.resolveFootnoteLabel(marker, raw);
+    const label = this.opts.adapter.resolveFootnoteLabel(marker, raw);
     if (!label) return;
     await this.mutateFile(file, (latestRaw) => deleteFootnoteAnnotation(latestRaw, label));
   }
@@ -378,7 +376,7 @@ export class AnnotationSession {
     sel: ExtractedSelection,
     transform: (raw: string, match: SourceRangeMatch) => string
   ): Promise<void> {
-    const file = this.opts.getFile();
+    const file = this.opts.adapter.getFile();
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;
@@ -410,11 +408,11 @@ export class AnnotationSession {
     this.clearBrowserSelection();
   }
 
-  private async mutateFile(file: TFile, updater: (raw: string) => string): Promise<void> {
+  async mutateFile(file: TFile, updater: (raw: string) => string): Promise<void> {
     if (this.mutating) return;
     this.mutating = true;
     try {
-      this.opts.onBeforeMutate?.();
+      this.opts.adapter.beforeMutation?.();
       let changed = false;
       await this.opts.plugin.app.vault.process(file, (raw) => {
         const next = updater(raw);
@@ -422,7 +420,7 @@ export class AnnotationSession {
         return next;
       });
       if (changed) {
-        await this.opts.onAfterMutate?.(file);
+        await this.opts.adapter.refreshAfterMutation(file);
       }
     } finally {
       this.mutating = false;
@@ -587,11 +585,9 @@ export class ReadingAnnotationController {
     const getSizer = () =>
       readingViewEl.querySelector<HTMLElement>(".markdown-preview-view > .markdown-preview-sizer");
 
-    const session = new AnnotationSession({
-      plugin: this.plugin,
-      hostEl: readingViewEl,
-      getContentEl: getSizer,
+    const adapter: AnnotationHostAdapter = {
       getFile: () => view.file,
+      getContainerEl: getSizer,
       getHint: () => {
         const scroller = getScroller();
         if (!scroller) return 0;
@@ -599,12 +595,12 @@ export class ReadingAnnotationController {
         return Math.max(0, Math.min(1, scroller.scrollTop / max));
       },
       resolveFootnoteLabel: resolveReadingViewFootnoteLabel,
-      onBeforeMutate: () => {
+      beforeMutation: () => {
         if (view.file) this.plugin.invalidateSidenotes(view.file.path);
         const scroller = getScroller();
         savedScrollTop = scroller ? scroller.scrollTop : null;
       },
-      onAfterMutate: (mutatedFile) => {
+      refreshAfterMutation: (mutatedFile) => {
         this.plugin.invalidateSidenotes(mutatedFile.path);
         if (savedScrollTop === null) return;
         const targetTop = savedScrollTop;
@@ -616,9 +612,18 @@ export class ReadingAnnotationController {
           }
         }, 60);
       },
+      scrollToLine: (line) => {
+        view.previewMode?.applyScroll?.(line);
+      },
       onToolbarStateChange: () => {
         this.plugin.syncMarkdownHeaderActions();
       },
+    };
+
+    const session = new AnnotationSession({
+      plugin: this.plugin,
+      hostEl: readingViewEl,
+      adapter,
     });
 
     const onPointerUp = (evt: PointerEvent) => {
