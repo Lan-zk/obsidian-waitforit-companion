@@ -20,12 +20,18 @@ English | [简体中文](./README-zh.md)
 
 ---
 
+## Font, Focus & E-Ink Priority
+
+Companion never overrides Waitforit's own voice unless you explicitly pick a non-`default` preset in its settings: `default` keeps the theme's ET Book + Songti/Kaiti stack, while any custom Latin/CJK/marginalia preset overrides only that voice. Focus mode, typewriter scrolling, and paragraph focus are opt-in commands, and all shader/motion effects step back under `body.e-ink` or `prefers-reduced-motion: reduce`.
+
 ## Overview
 
 **Waitforit Companion** extends Obsidian (`1.14+`) with interactive reading, annotation, navigation, and atmospheric features crafted to match Waitforit's paper-and-ink design language. While designed alongside the [Waitforit](https://github.com/Lan-zk/obsidian-waitforit-theme) theme, it ships built-in `--wf-*` fallback variables and degrades gracefully on any other Obsidian theme.
 
 ## Features
 
+- **Virtual Multi-Note Books**
+  - Open a folder or a MOC index note as one continuous book (`Read folder as a book` / `Read linked notes as a virtual book`), with cross-file TOC, global progress, search, annotations, and one combined digest note; reading positions persist under `moc:` / `folder:` ids.
 - **Paginated Book Reader**
   - Lays out Markdown notes into CSS column-paginated single-page (`1P`) or two-page (`2P`) spreads via command (`Toggle book reader for current note`), file context menu, or the note header button (`Read as a book`).
   - Supports selectable physical page-turn animations (**Realistic page curl** with corner drag or **Paper cover slide**), background chapter prefetching, text-anchor position restoration, per-file reading progress persistence, cross-chapter search (`Mod+F`), inline footnote popovers, continuous internal-link history, and touch pinch-zoom / swipe gestures.
