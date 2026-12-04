@@ -1,7 +1,13 @@
+import type { EditorView } from "@codemirror/view";
 import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, TFolder } from "obsidian";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
+import {
+  closeInlineFootnoteQuickEdit,
+  insertMarginCalloutInEditor,
+  promptAndInsertSidenote,
+} from "./editor/marginalia-authoring";
 import { MarkdownTocController } from "./reader/markdown-toc";
 import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";
@@ -354,6 +360,36 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "insert-sidenote-footnote",
+      name: t("cmd.insertSidenote"),
+      checkCallback: (checking: boolean) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view || view.getMode() !== "source") return false;
+        const cm = (view.editor as unknown as { cm?: EditorView })?.cm;
+        if (!cm) return false;
+        if (!checking) {
+          promptAndInsertSidenote(this.app, cm);
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "insert-margin-callout",
+      name: t("cmd.insertMarginCallout"),
+      checkCallback: (checking: boolean) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view || view.getMode() !== "source") return false;
+        const cm = (view.editor as unknown as { cm?: EditorView })?.cm;
+        if (!cm) return false;
+        if (!checking) {
+          insertMarginCalloutInEditor(cm);
+        }
+        return true;
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;
@@ -421,6 +457,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.readingAnnotations = null;
     this.readingLightbox?.destroy();
     this.readingLightbox = null;
+    closeInlineFootnoteQuickEdit();
     for (const btn of this.actionElements) {
       btn.remove();
     }

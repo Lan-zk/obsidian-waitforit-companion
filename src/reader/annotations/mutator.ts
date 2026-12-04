@@ -310,6 +310,19 @@ export function removeUnderline(raw: string, match: SourceRangeMatch): string {
   return applyTextEdits(raw, edits);
 }
 
+/** Generates the next unused sequential numeric footnote label (`1`, `2`, ...) in `raw`. */
+export function nextSequentialFootnoteLabel(raw: string): string {
+  const used = new Set<string>();
+  const re = /\[\^([^\]\s]+)\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    used.add(m[1]);
+  }
+  let idx = 1;
+  while (used.has(String(idx))) idx += 1;
+  return String(idx);
+}
+
 /** Generates the next unused `r-N` footnote label in `raw`. */
 export function nextAnnotationFootnoteLabel(raw: string): string {
   const used = new Set<string>();
@@ -323,7 +336,7 @@ export function nextAnnotationFootnoteLabel(raw: string): string {
   return `r-${idx}`;
 }
 
-function formatFootnoteDefinition(label: string, noteText: string, eol: string): string {
+export function formatFootnoteDefinition(label: string, noteText: string, eol: string): string {
   const lines = noteText.replace(/\r\n?/g, "\n").trim().split("\n");
   const formatted = lines.map((line, idx) => {
     if (idx === 0) return `[^${label}]: ${line}`;
@@ -332,13 +345,17 @@ function formatFootnoteDefinition(label: string, noteText: string, eol: string):
   return formatted.join(eol);
 }
 
-function appendFootnoteDefinition(raw: string, label: string, noteText: string): string {
+export function computeAppendFootnoteEdit(
+  raw: string,
+  label: string,
+  noteText: string
+): { from: number; to: number; insert: string } {
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   const defBlock = formatFootnoteDefinition(label, noteText, eol);
   const hadTrailingEol = /(?:\r\n|\n|\r)$/.test(raw);
   const trimmedEnd = raw.replace(/(?:\r\n|\n|\r)+$/, "");
   if (!trimmedEnd) {
-    return `${defBlock}${hadTrailingEol ? eol : ""}`;
+    return { from: 0, to: raw.length, insert: `${defBlock}${hadTrailingEol ? eol : ""}` };
   }
 
   const lines = trimmedEnd.split(/\r\n|\n|\r/);
@@ -356,7 +373,16 @@ function appendFootnoteDefinition(raw: string, label: string, noteText: string):
   }
 
   const sep = endsInFootnoteDef ? eol : `${eol}${eol}`;
-  return `${trimmedEnd}${sep}${defBlock}${hadTrailingEol ? eol : ""}`;
+  return {
+    from: trimmedEnd.length,
+    to: raw.length,
+    insert: `${sep}${defBlock}${hadTrailingEol ? eol : ""}`,
+  };
+}
+
+function appendFootnoteDefinition(raw: string, label: string, noteText: string): string {
+  const edit = computeAppendFootnoteEdit(raw, label, noteText);
+  return raw.slice(0, edit.from) + edit.insert + raw.slice(edit.to);
 }
 
 /**
@@ -416,7 +442,7 @@ export function addFootnoteAnnotation(
   return { content: withDef, label };
 }
 
-function findFootnoteDefSpan(
+export function findFootnoteDefSpan(
   raw: string,
   label: string
 ): { start: number; end: number } | null {

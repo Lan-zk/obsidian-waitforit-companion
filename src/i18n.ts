@@ -24,6 +24,8 @@ const EN_MESSAGES = {
   "cmd.openReadingShelf": "Open reading shelf",
   "cmd.continueLastReading": "Continue last reading",
   "cmd.toggleBookBookmark": "Toggle bookmark on current page",
+  "cmd.insertSidenote": "Insert sidenote footnote at cursor",
+  "cmd.insertMarginCallout": "Insert margin callout",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -168,6 +170,13 @@ const EN_MESSAGES = {
   "lightbox.reset": "Reset zoom",
   "lightbox.close": "Close media viewer",
 
+  // Editor authoring
+  "editor.insertSidenoteTitle": "Insert sidenote {label}",
+  "editor.marginCalloutPlaceholder": "Margin reflection here…",
+  "editor.readerAnnoBadge": "Reader note {label}",
+  "editor.jumpRef": "Reference",
+  "editor.jumpDef": "Definition",
+
   // Font presets & diagnostics
   "font.latin.default": "Theme default (ET Book)",
   "font.latin.etBook": "ET Book",
@@ -280,6 +289,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.openReadingShelf": "打开书架面板",
   "cmd.continueLastReading": "继续上次阅读",
   "cmd.toggleBookBookmark": "在当前页添加 / 移除书签",
+  "cmd.insertSidenote": "在光标处插入编号边注（脚注）",
+  "cmd.insertMarginCallout": "在光标处插入边注块 [!margin]",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -423,6 +434,13 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "lightbox.zoomOut": "缩小",
   "lightbox.reset": "重置缩放",
   "lightbox.close": "关闭查看器",
+
+  // Editor authoring
+  "editor.insertSidenoteTitle": "插入边注 {label}",
+  "editor.marginCalloutPlaceholder": "在此撰写边注内容…",
+  "editor.readerAnnoBadge": "阅读批注 {label}",
+  "editor.jumpRef": "回跳正文",
+  "editor.jumpDef": "前往定义",
 
   // Font presets & diagnostics
   "font.latin.default": "跟随主题默认（ET Book）",

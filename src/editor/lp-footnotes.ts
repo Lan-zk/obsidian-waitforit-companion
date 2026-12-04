@@ -15,6 +15,7 @@ import {
   type LpInlineRef,
 } from "../reader/footnotes";
 import { stripFrontmatter } from "../reader/markdown-utils";
+import { openInlineFootnoteQuickEdit } from "./marginalia-authoring";
 
 function estimateAsideLines(text: string): number {
   let units = 3;
@@ -30,6 +31,8 @@ class LpFootnoteWidget extends WidgetType {
     private readonly ordinal: number,
     private readonly snippet: string,
     private readonly fullText: string,
+    private readonly rawBody: string,
+    private readonly refPos: number,
     private readonly offsetEm: number
   ) {
     super();
@@ -41,16 +44,19 @@ class LpFootnoteWidget extends WidgetType {
       this.ordinal === other.ordinal &&
       this.snippet === other.snippet &&
       this.fullText === other.fullText &&
+      this.rawBody === other.rawBody &&
+      this.refPos === other.refPos &&
       Math.abs(this.offsetEm - other.offsetEm) < 0.01
     );
   }
 
   toDOM(view: EditorView): HTMLElement {
+    const isReaderNote = /^r-\d+$/.test(this.label);
     const wrap = view.dom.createSpan({
-      cls: "wf-lp-fn-aside",
+      cls: isReaderNote ? "wf-lp-fn-aside is-reader-note" : "wf-lp-fn-aside",
       attr: {
         role: "button",
-        "aria-label": `${this.fullText} (jump to definition)`,
+        "aria-label": `${this.fullText}`,
         title: this.fullText,
       },
     });
@@ -60,7 +66,7 @@ class LpFootnoteWidget extends WidgetType {
     }
     wrap.createSpan({
       cls: "wf-lp-fn-num",
-      text: this.ordinal > 0 ? `${this.ordinal}. ` : "↳ ",
+      text: isReaderNote ? `[^${this.label}] ` : this.ordinal > 0 ? `${this.ordinal}. ` : "↳ ",
     });
     wrap.createSpan({
       cls: "wf-lp-fn-text",
@@ -70,9 +76,7 @@ class LpFootnoteWidget extends WidgetType {
       evt.preventDefault();
       evt.stopPropagation();
     });
-    wrap.addEventListener("click", (evt) => {
-      evt.preventDefault();
-      evt.stopPropagation();
+    const jumpToDef = () => {
       const lineNo = findFootnoteDefinitionLine(view.state.doc.toString(), this.label);
       if (lineNo === null || lineNo < 1 || lineNo > view.state.doc.lines) return;
       const line = view.state.doc.line(lineNo);
@@ -81,6 +85,23 @@ class LpFootnoteWidget extends WidgetType {
         effects: EditorView.scrollIntoView(line.from, { y: "center" }),
       });
       view.focus();
+    };
+    wrap.addEventListener("click", (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      if (evt.metaKey || evt.ctrlKey) {
+        jumpToDef();
+        return;
+      }
+      openInlineFootnoteQuickEdit({
+        view,
+        anchorEl: wrap,
+        label: this.label,
+        initialBody: this.rawBody,
+        isReaderAnnotation: isReaderNote,
+        refPos: this.refPos,
+        onJumpToDef: jumpToDef,
+      });
     });
     return wrap;
   }
@@ -166,7 +187,15 @@ export function createLpFootnoteExtension(plugin: WaitforitCompanionPlugin): Ext
                     widgetPos,
                     Decoration.widget({
                       side: 1,
-                      widget: new LpFootnoteWidget(ref.label, ordinal, snippet, fullText, stackEm),
+                      widget: new LpFootnoteWidget(
+                        ref.label,
+                        ordinal,
+                        snippet,
+                        fullText,
+                        noteBody,
+                        line.from + ref.col,
+                        stackEm
+                      ),
                     })
                   );
                   stackEm += estimateAsideLines(snippet) * 1.5 + 0.45;
