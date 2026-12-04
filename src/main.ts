@@ -2,7 +2,7 @@ import { getLanguage, MarkdownView, Platform, Plugin, TFile } from "obsidian";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import type { TextAnchor } from "./reader/anchors";
-import { createLpFootnoteExtension } from "./reader/lp-footnotes";
+import { createLpFootnoteExtension } from "./editor/lp-footnotes";
 import { MarkdownTocController } from "./reader/markdown-toc";
 import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";

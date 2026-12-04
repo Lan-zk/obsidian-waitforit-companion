@@ -1,0 +1,74 @@
+/* MAR-03: Live Preview non-active footnote margin projection & editor authoring extensions */
+.wf-lp-fn-aside {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2ch;
+  margin-inline-start: 0.35em;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: baseline;
+  font-family: var(--wf-font-marginalia, var(--font-text-theme, inherit));
+  font-size: 0.78em;
+  line-height: 1.4;
+  color: var(--text-faint, var(--text-muted));
+  border-bottom: 1px dotted var(--background-modifier-border);
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.wf-lp-fn-num {
+  font-family: var(--wf-font-prose, inherit);
+}
+
+.wf-lp-fn-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wf-lp-fn-aside:hover {
+    color: var(--text-normal);
+  }
+}
+
+@container wf-leaf (min-width: 68.01rem) {
+  body.wf-sidenotes-active .markdown-source-view.mod-cm6.is-readable-line-width .cm-line {
+    position: relative;
+  }
+
+  .markdown-source-view.mod-cm6.is-readable-line-width .wf-lp-fn-aside {
+    position: absolute;
+    left: calc(100% + var(--wf-margin-gap, 1.75rem));
+    top: calc(0.15em + var(--wf-lp-fn-top, 0em));
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    margin-inline-start: 0;
+    width: var(--wf-margin-width, 12.5rem);
+    max-width: min(
+      var(--wf-margin-width, 12.5rem),
+      calc((100cqi - var(--wf-main-width, 41rem)) / 2 - var(--wf-margin-gap, 1.75rem) - 1rem)
+    );
+    border-bottom: 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
+  :is(.hover-popover, .popover, .markdown-embed, .internal-embed, .canvas-node) .wf-lp-fn-aside {
+    position: static;
+    display: inline-flex;
+    width: auto;
+    max-width: 18ch;
+    white-space: nowrap;
+    margin-inline-start: 0.35em;
+    border-bottom: 1px dotted var(--background-modifier-border);
+  }
+}

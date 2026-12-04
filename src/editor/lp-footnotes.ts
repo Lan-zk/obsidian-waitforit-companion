@@ -13,8 +13,8 @@ import {
   scanLivePreviewFootnoteRefs,
   type FootnoteMeta,
   type LpInlineRef,
-} from "./footnotes";
-import { stripFrontmatter } from "./markdown-utils";
+} from "../reader/footnotes";
+import { stripFrontmatter } from "../reader/markdown-utils";
 
 function estimateAsideLines(text: string): number {
   let units = 3;

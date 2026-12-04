@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as sass from "sass";
+import stylelint from "stylelint";
 import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -250,6 +252,98 @@ export function lintSourceText(filePath, rawSource) {
   return errors;
 }
 
+function splitTopLevelSelectors(selectorList) {
+  const out = [];
+  let current = "";
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let inQuote = null;
+  for (let i = 0; i < selectorList.length; i++) {
+    const ch = selectorList[i];
+    if (inQuote) {
+      current += ch;
+      if (ch === inQuote && selectorList[i - 1] !== "\\") inQuote = null;
+      continue;
+    }
+    if (ch === "\"" || ch === "'") {
+      inQuote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === "(") parenDepth++;
+    else if (ch === ")" && parenDepth > 0) parenDepth--;
+    else if (ch === "[") bracketDepth++;
+    else if (ch === "]" && bracketDepth > 0) bracketDepth--;
+    else if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
+      const trimmed = current.trim();
+      if (trimmed) out.push(trimmed);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  const trimmed = current.trim();
+  if (trimmed) out.push(trimmed);
+  return out;
+}
+
+export function lintCssText(rawCss, fileLabel = "styles.css") {
+  const errors = [];
+  const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "));
+  const lineOf = (idx) => css.slice(0, idx).split("\n").length;
+
+  const impRe = /!\s*important\b/gi;
+  let impMatch;
+  while ((impMatch = impRe.exec(css)) !== null) {
+    errors.push(`${fileLabel}:${lineOf(impMatch.index)}: !important is disallowed`);
+  }
+
+  const extUrlRe = /url\s*\(\s*["']?\s*(?:https?:|file:|\/\/)/gi;
+  let urlMatch;
+  while ((urlMatch = extUrlRe.exec(css)) !== null) {
+    errors.push(`${fileLabel}:${lineOf(urlMatch.index)}: external url() is disallowed`);
+  }
+
+  // Verify every rule selector is scoped via .wf-*, [data-type="waitforit-book-reader"], or :where(...)
+  const stack = [];
+  let tokenStart = 0;
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "{") {
+      const header = css.slice(tokenStart, i).trim();
+      const headerLine = lineOf(tokenStart);
+      if (header.startsWith("@")) {
+        const isWrapper = /^@(?:media|container|supports|starting-style|layer)\b/i.test(header);
+        stack.push(isWrapper ? "wrapper" : "block");
+      } else {
+        const inRuleBlock = stack.includes("block");
+        if (!inRuleBlock && header) {
+          for (const sel of splitTopLevelSelectors(header)) {
+            if (!sel.includes(".wf-") && !sel.includes("waitforit-book-reader") && !sel.startsWith(":where(")) {
+              errors.push(
+                `${fileLabel}:${headerLine}: global selector "${sel.replace(/\s+/g, " ")}" must be scoped to .wf-* or :where(...)`
+              );
+            }
+          }
+        }
+        stack.push("block");
+      }
+      tokenStart = i + 1;
+    } else if (ch === "}") {
+      stack.pop();
+      tokenStart = i + 1;
+    } else if (ch === ";") {
+      if (stack.length === 0 || stack[stack.length - 1] === "wrapper") {
+        tokenStart = i + 1;
+      }
+    }
+    i++;
+  }
+
+  return errors;
+}
+
 const REQUIRED_COMPANION_CSS_CONTRACT = [
   "--wf-paper",
   "--wf-ink",
@@ -269,7 +363,7 @@ const REQUIRED_COMPANION_CSS_CONTRACT = [
   ".wf-lp-fn-aside",
 ];
 
-export function lintRepo(root = ROOT) {
+export async function lintRepo(root = ROOT) {
   const errors = [];
   const warnings = [];
   const srcDir = path.join(root, "src");
@@ -291,8 +385,38 @@ export function lintRepo(root = ROOT) {
     console.warn(`[lint:warn] ${warn}`);
   }
 
-  const stylesCss = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  const scssEntry = path.join(srcDir, "styles", "main.scss");
+  const stylesPath = path.join(root, "styles.css");
+  const stylesCss = fs.readFileSync(stylesPath, "utf8");
+  let compiledCss = stylesCss;
+  if (fs.existsSync(scssEntry)) {
+    try {
+      const res = sass.compile(scssEntry, { style: "expanded" });
+      compiledCss = res.css.endsWith("\n") ? res.css : `${res.css}\n`;
+    } catch (err) {
+      errors.push(`src/styles/main.scss: Sass compile failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  const stylelintConfig = path.join(root, "stylelint.config.mjs");
+  if (fs.existsSync(stylelintConfig)) {
+    const slOut = await stylelint.lint({
+      code: compiledCss,
+      codeFilename: stylesPath,
+      configFile: stylelintConfig,
+    });
+    for (const res of slOut.results) {
+      for (const w of res.warnings) {
+        errors.push(`styles.css:${w.line}:${w.column}: [${w.severity}] ${w.text} (${w.rule})`);
+      }
+    }
+  }
+
+  errors.push(...lintCssText(compiledCss, "src/styles/main.scss"));
   for (const token of REQUIRED_COMPANION_CSS_CONTRACT) {
+    if (!compiledCss.includes(token)) {
+      errors.push(`src/styles/main.scss: missing shared contract token/selector "${token}"`);
+    }
     if (!stylesCss.includes(token)) {
       errors.push(`styles.css: missing shared contract token/selector "${token}"`);
     }
@@ -381,7 +505,31 @@ function runSelfTest() {
       throw new Error(`[lint:self-test] failed to catch: ${tc.name}`);
     }
   }
-  console.log(`[lint:self-test] all ${badCases.length + i18nBadCases.length} review violation cases were blocked`);
+
+  const cssBadCases = [
+    {
+      name: "CSS !important rule",
+      code: `.wf-reader-stage { color: var(--wf-ink) !important; }`,
+    },
+    {
+      name: "CSS external url()",
+      code: `.wf-reader-stage { background-image: url("https://example.com/bg.png"); }`,
+    },
+    {
+      name: "CSS unscoped global selector",
+      code: `.markdown-preview-view p { color: var(--wf-ink); }`,
+    },
+  ];
+
+  for (const tc of cssBadCases) {
+    const errs = lintCssText(tc.code, "styles.css");
+    if (errs.length === 0) {
+      throw new Error(`[lint:self-test] failed to catch: ${tc.name}`);
+    }
+  }
+  console.log(
+    `[lint:self-test] all ${badCases.length + i18nBadCases.length + cssBadCases.length} review violation cases were blocked`
+  );
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -391,7 +539,7 @@ if (isMain) {
     process.exit(0);
   }
 
-  const errors = lintRepo(ROOT);
+  const errors = await lintRepo(ROOT);
   if (errors.length > 0) {
     for (const err of errors) console.error(`[lint] ${err}`);
     process.exit(1);

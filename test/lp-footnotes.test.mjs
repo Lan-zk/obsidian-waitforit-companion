@@ -78,3 +78,16 @@ test("prose horizontal rules, definition-line self-refs, and jump lookup behave 
   assert.equal(findFootnoteDefinitionLine(raw, "b"), 11);
   assert.equal(findFootnoteDefinitionLine(raw, "missing"), null);
 });
+
+test("src/editor/lp-footnotes bundles cleanly and exports createLpFootnoteExtension", async () => {
+  const built = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src", "editor", "lp-footnotes.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    target: "es2022",
+    external: ["obsidian", "@codemirror/state", "@codemirror/view"],
+  });
+  const code = built.outputFiles[0].text;
+  assert.ok(code.includes("createLpFootnoteExtension"), "expected createLpFootnoteExtension export");
+});

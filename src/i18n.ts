@@ -118,6 +118,8 @@ const EN_MESSAGES = {
   "font.status.notDetected": "Not detected by engine ({name}); system fallback will apply if unavailable.",
 
   // Settings
+  "settings.themeNotice.name": "Waitforit theme recommended",
+  "settings.themeNotice.desc": "This plugin is designed as the companion for the Waitforit theme. Core features run with safe fallbacks on other themes, while enabling Waitforit unlocks full paper textures, typography tokens, and Tufte marginalia.",
   "settings.groupMeadow": "Meadow atmosphere",
   "settings.enableMeadow.name": "Enable meadow landscape",
   "settings.enableMeadow.desc": "Render the living WebGL2 grass and stream landscape beneath the paper veil. Automatically pauses under reduced motion or E-Ink mode.",
@@ -291,6 +293,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "font.status.notDetected": "引擎未检测到「{name}」，若未安装将自动回退默认字体。",
 
   // Settings
+  "settings.themeNotice.name": "建议搭配 Waitforit 主题使用",
+  "settings.themeNotice.desc": "本插件为 Waitforit 主题的专属伴生插件。在其他主题下核心功能仍可通过安全兜底值运行；启用 Waitforit 主题后可获得完整纸墨纹理、字体令牌与 Tufte 边注排印。",
   "settings.groupMeadow": "草地与纸纱氛围",
   "settings.enableMeadow.name": "启用草地风景画布",
   "settings.enableMeadow.desc": "在纸纱下方渲染 WebGL2 草地与溪流风景。减弱动态或墨水屏模式下自动暂停。",

@@ -7,6 +7,7 @@
   "license": "MIT",
   "scripts": {
     "lint": "node scripts/lint.mjs",
+    "lint:css": "stylelint styles.css --max-warnings 0",
     "lint:self-test": "node scripts/lint.mjs --self-test",
     "build": "tsc -noEmit -skipLibCheck && node scripts/build.mjs",
     "dev": "node scripts/build.mjs --watch",
@@ -21,6 +22,9 @@
     "@types/node": "^22.13.0",
     "esbuild": "^0.25.0",
     "obsidian": "^1.13.0",
+    "sass": "^1.108.2",
+    "stylelint": "^17.16.0",
+    "stylelint-config-obsidianmd": "^0.1.0",
     "typescript": "^5.8.0"
   }
 }

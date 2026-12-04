@@ -1,0 +1,248 @@
+/* Plan 1: StPageFlip-inspired corner curl overlay */
+.wf-curl-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.wf-curl-layer.is-spread::before,
+.wf-cover-layer.is-spread::before {
+  content: "";
+  position: absolute;
+  top: 1.5rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 24px;
+  z-index: 2;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(25 24 22 / 0.045) 50%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.theme-dark .wf-curl-layer.is-spread::before,
+.theme-dark .wf-cover-layer.is-spread::before {
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.24) 50%,
+    transparent
+  );
+}
+
+.wf-curl-layer.is-spread::after,
+.wf-cover-layer.is-spread::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 1px;
+  z-index: 2;
+  transform: translateX(-0.5px);
+  background: var(--background-modifier-border);
+  pointer-events: none;
+}
+
+body.e-ink .wf-curl-layer.is-spread::before,
+body.e-ink .wf-cover-layer.is-spread::before {
+  display: none;
+}
+
+.wf-curl-underlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  overflow: hidden;
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  contain: layout style paint;
+}
+
+.wf-curl-underlay.is-left,
+.wf-curl-front.is-left {
+  left: 0;
+  width: 50%;
+}
+
+.wf-curl-underlay.is-right,
+.wf-curl-front.is-right {
+  right: 0;
+  width: 50%;
+}
+
+.wf-curl-underlay.is-full,
+.wf-curl-front.is-full {
+  inset: 0;
+}
+
+.wf-curl-front {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  overflow: hidden;
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  clip-path: var(--wf-curl-clip, none);
+  opacity: var(--wf-curl-opacity, 1);
+  contain: layout style paint;
+  will-change: clip-path;
+}
+
+.wf-curl-cast-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 44px;
+  height: var(--wf-curl-shadow-span, 1400px);
+  transform-origin: 0 0;
+  transform: var(--wf-curl-shadow-transform, none);
+  opacity: var(--wf-curl-shadow-opacity, 0);
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgb(25 24 22 / 0.17) 0%,
+    rgb(25 24 22 / 0.05) 36%,
+    transparent 100%
+  );
+}
+
+.theme-dark .wf-curl-cast-shadow {
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.4) 0%,
+    rgb(0 0 0 / 0.14) 36%,
+    transparent 100%
+  );
+}
+
+.wf-curl-back {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: var(--wf-curl-width, 50%);
+  height: var(--wf-curl-height, 100%);
+  overflow: hidden;
+  transform-origin: 0 0;
+  transform: var(--wf-curl-transform, none);
+  clip-path: var(--wf-curl-clip, none);
+  opacity: var(--wf-curl-opacity, 0);
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  contain: layout style paint;
+  will-change: transform, clip-path;
+}
+
+.wf-curl-back::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px solid color-mix(in oklch, var(--wf-ink, #191816) 8%, transparent);
+  opacity: var(--wf-curl-edge-opacity, 0);
+  pointer-events: none;
+}
+
+.wf-curl-back.is-paper-back {
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--wf-paper, #faf9f6) 94%, var(--text-muted) 6%),
+    var(--wf-paper, var(--background-primary, #faf9f6))
+  );
+}
+
+.wf-curl-back-sheen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 56px;
+  height: var(--wf-curl-sheen-span, 1400px);
+  transform-origin: 0 0;
+  transform: var(--wf-curl-sheen-transform, none);
+  opacity: var(--wf-curl-sheen-opacity, 0);
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgb(25 24 22 / 0.13) 0%,
+    rgb(255 253 248 / 0.36) 15%,
+    rgb(25 24 22 / 0.03) 44%,
+    transparent 100%
+  );
+}
+
+.theme-dark .wf-curl-back-sheen {
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.36) 0%,
+    rgb(255 255 255 / 0.09) 18%,
+    transparent 60%
+  );
+}
+
+/* Plan 2: WeChat Read-inspired paper cover slide */
+.wf-cover-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.wf-cover-underlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  contain: layout style paint;
+}
+
+.wf-cover-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: rgb(25 24 22);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-dark .wf-cover-dim {
+  background-color: rgb(0 0 0);
+}
+
+.wf-cover-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  box-shadow: 12px 0 28px rgb(25 24 22 / 0.18);
+  will-change: transform;
+}
+
+.theme-dark .wf-cover-sheet {
+  box-shadow: 12px 0 32px rgb(0 0 0 / 0.42);
+}
+
+.wf-cover-edge-shadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 22px;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to left, rgb(25 24 22 / 0.08), transparent);
+}
+
+.theme-dark .wf-cover-edge-shadow {
+  background: linear-gradient(to left, rgb(0 0 0 / 0.2), transparent);
+}

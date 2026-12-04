@@ -1,0 +1,66 @@
+/*
+ * Waitforit Companion — Surface stack, Meadow veil & book reader layout
+ * Minimal :where(...) fallbacks let the Waitforit theme or user snippets always win,
+ * while preserving standalone rendering on Obsidian's Default theme and test harnesses.
+ */
+@property --wf-page-offset {
+  syntax: "<length>";
+  inherits: false;
+  /* stylelint-disable-next-line length-zero-no-unit */
+  initial-value: 0px;
+}
+
+:where(body) {
+  --wf-horizon: 55%;
+  --wf-grass-sway: 12px;
+  --wf-grass-density: 1.35;
+  --wf-grass-height: 1.25;
+  --wf-wind-strength: 1;
+  --wf-wind-direction: 1;
+  --wf-shore-softness: 25px;
+  --wf-stream-width: 26.5%;
+  --wf-stream-origin: 66.5%;
+  --wf-stream-drift: 13.5%;
+  --wf-stream-bend: 9.5%;
+  --wf-stream-curve: 5.3;
+  --wf-stream-amplitude: 0.4%;
+  --wf-scene-opacity-far: 0.14;
+  --wf-scene-opacity-near: 0.32;
+  --wf-motion-wind-cycle: 12s;
+  --wf-veil-center-x: 50%;
+  --wf-veil-center-y: 48%;
+  --wf-veil-size-x: 72%;
+  --wf-veil-size-y: 115%;
+  --wf-veil-alpha-center: 0.985;
+  --wf-veil-alpha-mid: 0.96;
+  --wf-veil-alpha-far: 0.58;
+  --wf-veil-alpha-near: 0.16;
+  --wf-veil-alpha-end: 0;
+  --wf-font-latin-prose: "ET Book", Georgia;
+  --wf-font-cjk-prose: "Chill Jinshu Song", "Noto Serif SC", "Songti SC", "STSong";
+  --wf-font-latin-marginalia: var(--wf-font-latin-prose);
+  --wf-font-cjk-marginalia: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti";
+  --wf-font-prose: var(--wf-font-latin-prose), var(--wf-font-cjk-prose), serif;
+}
+
+body.wf-custom-prose-font {
+  --font-text-override: var(--wf-font-prose);
+}
+
+:where(.theme-light) {
+  --wf-paper: #faf9f6;
+  --wf-ink: #353431;
+  --wf-veil-rgb: 250 249 246;
+}
+
+:where(.theme-dark) {
+  --wf-paper: #262523;
+  --wf-ink: rgb(238 236 231 / 0.86);
+  --wf-veil-rgb: 38 37 35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(body) {
+    --wf-motion-wind-cycle: 0ms;
+  }
+}

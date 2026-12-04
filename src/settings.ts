@@ -93,8 +93,26 @@ export class WaitforitSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  isWaitforitThemeActive(): boolean {
+    const customCss = (this.app as { customCss?: { theme?: string } }).customCss;
+    const theme = customCss?.theme;
+    return typeof theme === "string" && theme.trim().toLowerCase() === "waitforit";
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
+      {
+        type: "group",
+        cls: "wf-theme-notice-group",
+        visible: () => !this.isWaitforitThemeActive(),
+        items: [
+          {
+            name: t("settings.themeNotice.name"),
+            desc: t("settings.themeNotice.desc"),
+            searchable: false,
+          },
+        ],
+      },
       {
         type: "group",
         heading: t("settings.groupMeadow"),

@@ -1,0 +1,375 @@
+/*
+ * Book reader — fixed-size pages laid out as CSS columns, clipped at .wf-reader-stage
+ * and flipped horizontally via GPU-composited translateX(--wf-page-offset).
+ */
+.workspace-leaf-content[data-type="waitforit-book-reader"] > .view-header .view-header-title-container {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.workspace-leaf-content[data-type="waitforit-book-reader"] > .view-content,
+.wf-book-reader-pane > .view-content {
+  padding: 0;
+  overflow: hidden;
+}
+
+.wf-reader-viewport {
+  --wf-book-font-scale: 1;
+  --wf-book-status-height: 36px;
+  container-type: inline-size;
+  container-name: wf-leaf;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  box-sizing: border-box;
+  overflow: hidden;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.wf-reader-viewport.wf-curl-dragging {
+  user-select: none;
+}
+
+.wf-reader-stage {
+  flex: 1;
+  min-height: 0;
+  width: var(--wf-stage-width, 100%);
+  max-width: 100%;
+  margin-inline: auto;
+  position: relative;
+  /* Crucial: clip overflowing columns on the stationary stage, never on the translated content */
+  overflow: hidden;
+}
+
+body.e-ink .wf-reader-stage.wf-single {
+  background-color: var(--wf-paper, var(--background-primary));
+  border-inline: 1px solid color-mix(in oklch, var(--wf-ink, var(--text-normal)) 40%, transparent);
+  box-shadow: none;
+}
+
+.wf-reader-stage.wf-two::before {
+  content: "";
+  position: absolute;
+  top: 1.5rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 24px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(25 24 22 / 0.045) 50%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.theme-dark .wf-reader-stage.wf-two::before {
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.24) 50%,
+    transparent
+  );
+}
+
+body.e-ink .wf-reader-stage.wf-two::before {
+  display: none;
+}
+
+.wf-reader-stage.wf-two::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 1.5rem;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-0.5px);
+  background: var(--background-modifier-border);
+  pointer-events: none;
+}
+
+.wf-reader-content {
+  box-sizing: border-box;
+  height: 100%;
+  width: var(--wf-content-width, var(--wf-stage-width, 100%));
+  margin-inline: var(--wf-single-pad, 0);
+  padding-block: 1.75rem 1.35rem;
+  column-width: var(--wf-page-width, auto);
+  column-gap: 3rem;
+  column-fill: auto;
+  counter-reset: wf-sidenote;
+  user-select: text;
+  font-size: calc(var(--font-text-size, 1rem) * var(--wf-book-font-scale, 1));
+  /* Scale heading hierarchy proportionally with reader font scale */
+  --inline-title-size: 2.05em;
+  --h1-size: 1.9em;
+  --h2-size: 1.45em;
+  --h3-size: 1.2em;
+  --h4-size: 1.02em;
+  --h5-size: 0.94em;
+  --h6-size: 0.88em;
+  transform: translateX(var(--wf-page-offset, 0));
+  transition: transform 320ms cubic-bezier(0.32, 0.04, 0.22, 1);
+}
+
+.wf-reader-content :is(button, .wf-reader-fn, .copy-code-button) {
+  user-select: none;
+}
+
+.wf-pen-active .wf-reader-content,
+.wf-pen-active .markdown-preview-sizer {
+  cursor: text;
+}
+
+.wf-reader-content.wf-turn-clone {
+  transition: none;
+  pointer-events: none;
+  user-select: none;
+  backface-visibility: hidden;
+}
+
+.wf-reader-content.is-dragging,
+.wf-reader-content.is-turning {
+  will-change: transform;
+}
+
+.wf-reader-content.is-repaginating,
+.wf-reader-content.is-dragging,
+.wf-reader-viewport.wf-no-anim .wf-reader-content,
+body.e-ink .wf-reader-content {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-reader-content {
+    transition: none;
+  }
+}
+
+:where(.wf-reader-content) > :first-child {
+  margin-top: 0;
+}
+
+:where(.wf-reader-doc-title) {
+  font-family: var(--inline-title-font, var(--font-text-theme, inherit));
+  font-size: var(--inline-title-size, 2.05em);
+  font-weight: var(--inline-title-weight, 400);
+  font-style: var(--inline-title-style, normal);
+  line-height: var(--inline-title-line-height, 1.25);
+  letter-spacing: -0.005em;
+  margin-block: 0 1.15em;
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+/* Multicolumn pagination hygiene: avoid orphan headings and clipped tall media */
+:where(.wf-reader-content) :is(h1, h2, h3, h4, h5, h6) {
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+:where(.wf-reader-content) :is(img, svg, video, figure, .math-block) {
+  max-width: 100%;
+  max-height: calc(var(--wf-page-height, 70vh) - 2rem);
+  height: auto;
+  object-fit: contain;
+  break-inside: avoid;
+}
+
+/* Keep marginalia callouts inline inside narrow book columns */
+:where(.wf-reader-content) .callout[data-callout="margin"] {
+  float: none;
+  clear: none;
+  width: auto;
+  margin-inline: 0;
+  margin-block: 0.55rem 0.95rem;
+  padding: 0.15rem 0 0.15rem 0.9rem;
+  border: 0;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--wf-font-marginalia, var(--font-text-theme, inherit));
+  font-size: 0.88em;
+  line-height: 1.58;
+  color: var(--text-muted);
+}
+
+:where(.wf-reader-content) .callout[data-callout="margin"]:not(.is-collapsible) > .callout-title {
+  display: none;
+}
+
+/* Quiet editorial colophon bar */
+.wf-reader-status {
+  height: var(--wf-book-status-height);
+  width: var(--wf-stage-width, 100%);
+  max-width: calc(100% - 2rem);
+  margin-inline: auto;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 2fr) 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  border-top: 1px solid color-mix(in oklch, var(--background-modifier-border) 68%, transparent);
+  user-select: none;
+  transition: opacity 160ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wf-reader-status {
+    opacity: 0.68;
+  }
+
+  .wf-reader-status:is(:hover, :focus-within) {
+    opacity: 1;
+  }
+}
+
+.wf-reader-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  justify-self: start;
+}
+
+.wf-reader-counter {
+  min-width: 7ch;
+  text-align: center;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.wf-reader-meta-label {
+  justify-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.2rem 0.5rem;
+  font-family: var(--wf-font-italic, var(--font-text-theme, inherit));
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  user-select: none;
+  pointer-events: none;
+}
+
+:is(.wf-reader-status, .wf-reader-search) button:is(.wf-reader-nav-btn, .wf-reader-layout-btn) {
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.2rem 0.45rem;
+  height: auto;
+  min-height: 28px;
+  font-family: var(--font-interface-theme, var(--font-interface));
+  font-size: 0.76rem;
+  line-height: 1;
+  transition:
+    color 150ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 140ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.wf-reader-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-inline: 0.4rem;
+}
+
+.wf-reader-layout-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wf-reader-layout-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.wf-reader-back-btn[hidden],
+.wf-reader-layout-btn[hidden] {
+  display: none;
+}
+
+.wf-reader-toc-btn {
+  display: none;
+}
+
+@container wf-leaf (max-width: 49.99rem) {
+  .wf-reader-toc-btn {
+    display: inline-flex;
+  }
+
+  .wf-reader-status {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.4rem;
+  }
+}
+
+.wf-reader-nav-btn {
+  font-size: 0.95rem;
+  padding-inline: 0.35rem;
+}
+
+.wf-reader-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-self: end;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.wf-reader-status, .wf-reader-search) button.wf-reader-nav-btn:not(:disabled):hover,
+  .wf-reader-status button.wf-reader-layout-btn:hover {
+    color: var(--text-normal);
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+
+.wf-reader-nav-btn:not(:disabled):active,
+.wf-reader-layout-btn:active {
+  transform: scale(0.95);
+}
+
+.wf-reader-nav-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+/* Inline footnote trigger chips inside book reader */
+.wf-reader-fn {
+  cursor: pointer;
+  font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+  font-size: 0.74em;
+  line-height: 0;
+  color: var(--text-muted);
+  padding-inline: 0.14em;
+  user-select: none;
+  transition: color 140ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.wf-reader-fn.is-active,
+.wf-reader-fn:focus-visible {
+  color: var(--text-normal);
+  text-decoration: underline;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wf-reader-fn:hover {
+    color: var(--text-normal);
+  }
+}

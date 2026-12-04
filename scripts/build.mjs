@@ -2,8 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
+import * as sass from "sass";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCSS_ENTRY = path.join(ROOT, "src", "styles", "main.scss");
+const CSS_OUT = path.join(ROOT, "styles.css");
 const TEST_VAULT_PLUGIN_DIR = path.resolve(
   ROOT,
   "..",
@@ -13,6 +16,13 @@ const TEST_VAULT_PLUGIN_DIR = path.resolve(
   "plugins",
   "waitforit-companion"
 );
+
+function compileStyles() {
+  if (!fs.existsSync(SCSS_ENTRY)) return;
+  const compiled = sass.compile(SCSS_ENTRY, { style: "expanded" });
+  const normalized = compiled.css.endsWith("\n") ? compiled.css : `${compiled.css}\n`;
+  fs.writeFileSync(CSS_OUT, normalized, "utf8");
+}
 
 function syncToTestVault() {
   const testVaultRoot = path.resolve(ROOT, "..", "obsidian-waitforit-theme", "test-vault");
@@ -55,12 +65,26 @@ const ctx = await esbuild.context({
 });
 
 if (watch) {
+  compileStyles();
   await ctx.watch();
   syncToTestVault();
+  const stylesDir = path.join(ROOT, "src", "styles");
+  if (fs.existsSync(stylesDir)) {
+    let styleTimer = null;
+    fs.watch(stylesDir, { recursive: true }, () => {
+      if (styleTimer) clearTimeout(styleTimer);
+      styleTimer = setTimeout(() => {
+        compileStyles();
+        syncToTestVault();
+      }, 60);
+    });
+  }
 } else {
+  compileStyles();
   await ctx.rebuild();
   await ctx.dispose();
   syncToTestVault();
   const sizeKb = (fs.statSync(path.join(ROOT, "main.js")).size / 1024).toFixed(2);
-  console.log(`[build] main.js (${sizeKb} KB) built and synced`);
+  const cssKb = (fs.statSync(CSS_OUT).size / 1024).toFixed(2);
+  console.log(`[build] main.js (${sizeKb} KB), styles.css (${cssKb} KB) built and synced`);
 }
