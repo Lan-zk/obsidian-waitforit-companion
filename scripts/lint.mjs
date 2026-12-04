@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -15,6 +16,22 @@ const ALLOWED_CAPITALIZED_WORDS = new Set([
   "E-Ink",
   "CSS",
   "HTML",
+  "CJK",
+  "Latin",
+  "Chinese",
+  "English",
+  "ET",
+  "Book",
+  "Commit",
+  "Mono",
+  "LXGW",
+  "WenKai",
+  "Songti",
+  "PDF",
+  "MOC",
+  "YAML",
+  "UI",
+  "ID",
 ]);
 
 function walkTsFiles(dir, out = []) {
@@ -44,6 +61,124 @@ function checkSentenceCase(label) {
     }
   }
   return null;
+}
+
+function isUiLabelKey(key) {
+  return (
+    key.startsWith("cmd.") ||
+    key.startsWith("action.") ||
+    key.startsWith("settings.group") ||
+    (key.startsWith("settings.") && key.endsWith(".name")) ||
+    key.startsWith("anno.") ||
+    key.startsWith("reader.")
+  );
+}
+
+function unwrapObjectLiteral(expr) {
+  if (!expr) return null;
+  if (ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr) || ts.isParenthesizedExpression(expr)) {
+    return unwrapObjectLiteral(expr.expression);
+  }
+  return ts.isObjectLiteralExpression(expr) ? expr : null;
+}
+
+function extractMessageMap(sourceFile, varName, errors) {
+  const entries = new Map();
+  let found = false;
+
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === varName) {
+      found = true;
+      const obj = unwrapObjectLiteral(node.initializer);
+      if (!obj) {
+        errors.push(`src/i18n.ts: ${varName} must be an object literal`);
+        return;
+      }
+      for (const prop of obj.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        let key = null;
+        if (ts.isStringLiteral(prop.name) || ts.isNoSubstitutionTemplateLiteral(prop.name)) {
+          key = prop.name.text;
+        } else if (ts.isIdentifier(prop.name)) {
+          key = prop.name.text;
+        }
+        if (key === null) continue;
+        const line = sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1;
+        if (entries.has(key)) {
+          errors.push(`src/i18n.ts:${line}: Duplicate key "${key}" in ${varName}`);
+          continue;
+        }
+        const val =
+          ts.isStringLiteral(prop.initializer) || ts.isNoSubstitutionTemplateLiteral(prop.initializer)
+            ? prop.initializer.text
+            : "";
+        entries.set(key, { value: val, line });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  if (!found) {
+    errors.push(`src/i18n.ts: missing ${varName} declaration`);
+  }
+  return entries;
+}
+
+function collectReferencedStringLiterals(root, srcFiles) {
+  const literals = new Set();
+  const dynamicPrefixes = [];
+  for (const file of srcFiles) {
+    if (path.basename(file) === "i18n.ts") continue;
+    const raw = fs.readFileSync(file, "utf8");
+    const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true);
+    const visit = (node) => {
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+        literals.add(node.text);
+      } else if (ts.isTemplateExpression(node) && node.head.text.length > 0) {
+        dynamicPrefixes.push(node.head.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return { literals, dynamicPrefixes };
+}
+
+export function lintI18nSource(rawSource, referenceInfo = null) {
+  const errors = [];
+  const warnings = [];
+  const sourceFile = ts.createSourceFile("src/i18n.ts", rawSource, ts.ScriptTarget.Latest, true);
+
+  const enMap = extractMessageMap(sourceFile, "EN_MESSAGES", errors);
+  const zhMap = extractMessageMap(sourceFile, "ZH_MESSAGES", errors);
+
+  for (const [key, entry] of enMap.entries()) {
+    if (!zhMap.has(key)) {
+      errors.push(`src/i18n.ts:${entry.line}: Key "${key}" exists in EN_MESSAGES but is missing from ZH_MESSAGES`);
+    }
+    if (isUiLabelKey(key)) {
+      const issue = checkSentenceCase(entry.value);
+      if (issue) {
+        errors.push(`src/i18n.ts:${entry.line}: [${key}] ${issue}`);
+      }
+    }
+    if (referenceInfo) {
+      const usedDirectly = referenceInfo.literals.has(key);
+      const usedDynamically = referenceInfo.dynamicPrefixes.some((p) => key.startsWith(p));
+      if (!usedDirectly && !usedDynamically) {
+        warnings.push(`src/i18n.ts:${entry.line}: Unused i18n key "${key}"`);
+      }
+    }
+  }
+
+  for (const [key, entry] of zhMap.entries()) {
+    if (!enMap.has(key)) {
+      errors.push(`src/i18n.ts:${entry.line}: Key "${key}" exists in ZH_MESSAGES but is missing from EN_MESSAGES`);
+    }
+  }
+
+  return { errors, warnings };
 }
 
 export function lintSourceText(filePath, rawSource) {
@@ -136,11 +271,24 @@ const REQUIRED_COMPANION_CSS_CONTRACT = [
 
 export function lintRepo(root = ROOT) {
   const errors = [];
+  const warnings = [];
   const srcDir = path.join(root, "src");
-  for (const file of walkTsFiles(srcDir)) {
+  const tsFiles = walkTsFiles(srcDir);
+  for (const file of tsFiles) {
     const rel = path.relative(root, file);
     const raw = fs.readFileSync(file, "utf8");
     errors.push(...lintSourceText(rel, raw));
+  }
+
+  const i18nPath = path.join(srcDir, "i18n.ts");
+  if (fs.existsSync(i18nPath)) {
+    const refInfo = collectReferencedStringLiterals(root, tsFiles);
+    const i18nRes = lintI18nSource(fs.readFileSync(i18nPath, "utf8"), refInfo);
+    errors.push(...i18nRes.errors);
+    warnings.push(...i18nRes.warnings);
+  }
+  for (const warn of warnings) {
+    console.warn(`[lint:warn] ${warn}`);
   }
 
   const stylesCss = fs.readFileSync(path.join(root, "styles.css"), "utf8");
@@ -209,7 +357,31 @@ function runSelfTest() {
       throw new Error(`[lint:self-test] failed to catch: ${tc.name}`);
     }
   }
-  console.log(`[lint:self-test] all ${badCases.length} review violation cases were blocked`);
+
+  const i18nBadCases = [
+    {
+      name: "i18n Title Case violation",
+      code: `
+        const EN_MESSAGES = { "cmd.open": "Open Book Reader" } as const;
+        const ZH_MESSAGES = { "cmd.open": "打开翻书阅读器" };
+      `,
+    },
+    {
+      name: "i18n en/zh missing key violation",
+      code: `
+        const EN_MESSAGES = { "cmd.open": "Open book", "cmd.extra": "Extra action" } as const;
+        const ZH_MESSAGES = { "cmd.open": "打开书" };
+      `,
+    },
+  ];
+
+  for (const tc of i18nBadCases) {
+    const res = lintI18nSource(tc.code);
+    if (res.errors.length === 0) {
+      throw new Error(`[lint:self-test] failed to catch: ${tc.name}`);
+    }
+  }
+  console.log(`[lint:self-test] all ${badCases.length + i18nBadCases.length} review violation cases were blocked`);
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
