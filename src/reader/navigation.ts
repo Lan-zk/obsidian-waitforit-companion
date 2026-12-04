@@ -158,6 +158,10 @@ export interface NavigationHost {
       targetHeading?: string | null;
     }
   ): Promise<void>;
+  openBookSource(
+    source: BookSource,
+    opts?: { chapterIndex?: number; pageRatio?: number | null; anchor?: TextAnchor | null }
+  ): Promise<void>;
   renderChapter(
     index: number,
     options?: { landAtEnd?: boolean; stashCurrent?: boolean; direction?: -1 | 0 | 1 }
@@ -187,6 +191,45 @@ export function firstClientRect(range: Range): DOMRect {
  * Manages text anchors, reading progress persistence, heading-page index,
  * internal link jumps, and the in-reader back/forward history stack.
  */
+export interface ReadingPaceSample {
+  /** Epoch ms of the page turn. */
+  t: number;
+  /** Global book progress 0..1 after the turn. */
+  g: number;
+}
+
+export const READING_PACE_MIN_GAP_MS = 2000;
+export const READING_PACE_MAX_GAP_MS = 180000;
+/** Forward jumps above this progress delta are navigation, not reading. */
+export const READING_PACE_MAX_DELTA = 0.25;
+export const READING_PACE_SAMPLE_CAP = 40;
+
+/**
+ * Estimates reading speed as global-progress-per-ms over recent sequential page
+ * turns, ignoring speed-skims (<2s), idle gaps (>180s), backward turns, and jumps.
+ */
+export function computeReadingPace(samples: readonly ReadingPaceSample[]): number | null {
+  let deltaProgress = 0;
+  let deltaTime = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const gap = samples[i].t - samples[i - 1].t;
+    const delta = samples[i].g - samples[i - 1].g;
+    if (gap < READING_PACE_MIN_GAP_MS || gap > READING_PACE_MAX_GAP_MS) continue;
+    if (delta <= 0 || delta > READING_PACE_MAX_DELTA) continue;
+    deltaProgress += delta;
+    deltaTime += gap;
+  }
+  return deltaTime > 0 ? deltaProgress / deltaTime : null;
+}
+
+/** Projects minutes left from the current progress and measured pace; null when unmeasured. */
+export function estimateRemainingMinutes(progress: number, pace: number | null): number | null {
+  if (!pace || pace <= 0) return null;
+  const remaining = 1 - Math.max(0, Math.min(1, progress));
+  if (remaining <= 0) return 0;
+  return remaining / pace / 60000;
+}
+
 export class ReaderNavigation {
   private anchorIndex: DomTextIndex | null = null;
   private readingAnchor: TextAnchor | null = null;
@@ -244,6 +287,32 @@ export class ReaderNavigation {
 
   setPendingPageRatio(pageRatio: number | null): void {
     this.pendingPageRatio = pageRatio;
+  }
+
+  private paceSamples: ReadingPaceSample[] = [];
+
+  /** Records one genuine sequential page turn for reading-speed estimation. */
+  noteReadingPace(): void {
+    const g = this.globalProgress();
+    const last = this.paceSamples[this.paceSamples.length - 1];
+    if (last && Math.abs(last.g - g) < 1e-6) return;
+    this.paceSamples.push({ t: Date.now(), g });
+    if (this.paceSamples.length > READING_PACE_SAMPLE_CAP) this.paceSamples.shift();
+  }
+
+  resetReadingPace(): void {
+    this.paceSamples = [];
+  }
+
+  /** Remaining-reading label for the status bar, or null when disabled/unmeasured. */
+  getRemainingLabel(): string | null {
+    const settings = this.host.plugin.settings;
+    if (!settings.showRemainingReadingTime) return null;
+    const minutes = estimateRemainingMinutes(this.globalProgress(), computeReadingPace(this.paceSamples));
+    if (minutes === null || minutes <= 0) return null;
+    if (minutes < 1) return t("reader.remainingUnderMinute");
+    if (minutes >= 90) return t("reader.remainingHours", { h: Math.round(minutes / 60) });
+    return t("reader.remainingMinutes", { n: Math.round(minutes) });
   }
 
   onUserPageTurn(): void {
@@ -587,13 +656,22 @@ export class ReaderNavigation {
       return;
     }
 
-    const file = this.host.app.vault.getFileByPath(entry.filePath);
-    if (!file) return;
-    await this.host.openFile(file, {
-      chapterIndex: entry.chapterIndex,
-      pageRatio: entry.pageRatio,
-      anchor: entry.anchor,
-    });
+    const book = entry.sourceId ? this.host.plugin.createBookSource(entry.sourceId) : null;
+    if (book) {
+      await this.host.openBookSource(book, {
+        chapterIndex: entry.chapterIndex,
+        pageRatio: entry.pageRatio,
+        anchor: entry.anchor,
+      });
+    } else {
+      const file = this.host.app.vault.getFileByPath(entry.filePath);
+      if (!file) return;
+      await this.host.openFile(file, {
+        chapterIndex: entry.chapterIndex,
+        pageRatio: entry.pageRatio,
+        anchor: entry.anchor,
+      });
+    }
     this.host.updateStatus();
     this.host.app.workspace.requestSaveLayout();
   }
@@ -819,6 +897,7 @@ export class ReaderNavigation {
       this.host.dismissTurnPopovers();
       this.onUserPageTurn();
       this.host.setPage(target);
+      if (Math.abs(target - current) === 1) this.noteReadingPace();
       this.host.applyTransform(instant, direction, current, false, skipOverlay);
       this.host.updateStatus();
       this.persistCurrentReadingPosition();
@@ -894,6 +973,8 @@ export class ReaderNavigation {
     if (chapterIndex < split.chapters.length - 1) {
       this.onUserPageTurn();
       await this.host.renderChapter(chapterIndex + 1, { direction: 1 });
+      this.noteReadingPace();
+      this.host.updateStatus();
       this.host.app.workspace.requestSaveLayout();
       return true;
     }
@@ -911,6 +992,8 @@ export class ReaderNavigation {
     if (chapterIndex > 0) {
       this.onUserPageTurn();
       await this.host.renderChapter(chapterIndex - 1, { landAtEnd: true, direction: -1 });
+      this.noteReadingPace();
+      this.host.updateStatus();
       this.host.app.workspace.requestSaveLayout();
       return true;
     }
@@ -997,6 +1080,7 @@ export interface ReaderStatusHandles {
   layoutToggleText: HTMLSpanElement;
   statusCounter: HTMLElement;
   statusMetaEl: HTMLSpanElement;
+  remainingEl: HTMLSpanElement;
 }
 
 export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandles {
@@ -1041,6 +1125,8 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     attr: attr(t("reader.nextPage")),
   });
   const statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
+  const remainingEl = statusBar.createSpan({ cls: "wf-reader-remaining-label" });
+  remainingEl.hidden = true;
 
   const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
   const aaBtn = rightGroup.createEl("button", {
@@ -1085,6 +1171,7 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     layoutToggleText,
     statusCounter,
     statusMetaEl,
+    remainingEl,
   };
 }
 
@@ -1100,6 +1187,7 @@ export function updateReaderStatusBar(
     isBookmarked?: boolean;
     globalProgress: number;
     sectionTitle: string;
+    remainingLabel?: string | null;
   }
 ): void {
   const {
@@ -1112,6 +1200,7 @@ export function updateReaderStatusBar(
     isBookmarked = false,
     globalProgress,
     sectionTitle,
+    remainingLabel = null,
   } = params;
 
   handles.prevBtn.disabled = chapterIndex === 0 && page === 0;
@@ -1148,4 +1237,6 @@ export function updateReaderStatusBar(
     chapterCount > 1 ? `${chapterIndex + 1}/${chapterCount} · ${pageSpan} · ${pct}%` : `${pageSpan} · ${pct}%`
   );
   handles.statusMetaEl.setText(sectionTitle);
+  handles.remainingEl.setText(remainingLabel ?? "");
+  handles.remainingEl.hidden = !remainingLabel;
 }

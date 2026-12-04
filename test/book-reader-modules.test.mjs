@@ -218,3 +218,59 @@ test("clampLightboxScale and stepLightboxScale bound zoom smoothly", async () =>
   assert.ok(stepLightboxScale(1, -120) > 1);
   assert.ok(stepLightboxScale(1, 120) < 1);
 });
+
+test("computeReadingPace filters skims, idle gaps, backward turns, and jumps; estimate projects remainder", async () => {
+  const { computeReadingPace, estimateRemainingMinutes } = await loadTsWithObsidianStub("src/reader/navigation.ts");
+
+  assert.equal(computeReadingPace([]), null);
+  assert.equal(computeReadingPace([{ t: 0, g: 0.1 }]), null);
+
+  const healthy = [{ t: 0, g: 0.1 }, { t: 10000, g: 0.12 }];
+  assert.equal(computeReadingPace(healthy), (0.12 - 0.1) / 10000);
+
+  const noisy = [
+    { t: 0, g: 0.1 },
+    { t: 1000, g: 0.11 },        // skim: gap < 2s
+    { t: 11000, g: 0.12 },       // counted: 10s, +0.01
+    { t: 211000, g: 0.2 },       // idle: gap > 180s
+    { t: 221000, g: 0.19 },      // backward
+    { t: 231000, g: 0.6 },       // jump: delta > 0.25
+    { t: 241000, g: 0.62 },      // counted: 10s, +0.02
+  ];
+  assert.equal(computeReadingPace(noisy), ((0.12 - 0.11) + (0.62 - 0.6)) / 20000);
+
+  assert.equal(estimateRemainingMinutes(0.5, null), null);
+  assert.equal(estimateRemainingMinutes(0.5, 0), null);
+  assert.equal(estimateRemainingMinutes(1, 0.001), 0);
+  assert.equal(estimateRemainingMinutes(0.75, 0.001), 0.25 / 0.001 / 60000);
+});
+
+test("extractMentionExcerpt finds the first prose paragraph linking a book and skips fenced code", async () => {
+  const { extractMentionExcerpt, lineLinkTargets } = await loadTsWithObsidianStub("src/reader/backlinks.ts");
+
+  assert.deepEqual(lineLinkTargets("See [[Folder/Book|alias]] and [[Book#Heading]] and ![[Embed]]"), [
+    "Folder/Book",
+    "Book",
+  ]);
+
+  const raw = [
+    "---",
+    "title: Reference note",
+    "---",
+    "",
+    "```md",
+    "[[Book]] inside code is ignored",
+    "```",
+    "",
+    "A paragraph that opens with context",
+    "and cites [[Folder/Book|the book]] mid-sentence.",
+    "",
+    "A later paragraph links [[Book]] again.",
+  ].join("\n");
+
+  const excerpt = extractMentionExcerpt(raw, new Set(["Book"]));
+  assert.equal(excerpt, "A paragraph that opens with context and cites the book mid-sentence.");
+  assert.equal(extractMentionExcerpt(raw, new Set(["Other"])), null);
+  assert.equal(extractMentionExcerpt("No links here.", new Set(["Book"])), null);
+  assert.equal(extractMentionExcerpt(raw, new Set(["Book"]), 20), "A paragraph that op…");
+});

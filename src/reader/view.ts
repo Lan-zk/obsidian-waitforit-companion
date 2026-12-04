@@ -35,6 +35,7 @@ import { ReaderPaginator } from "./paginator";
 import { AnnotationSession } from "./reading-annotations";
 import { clearSearchHighlights } from "./search";
 import { findLightboxTarget, PaperLightbox } from "./lightbox";
+import { extractMentionExcerpt } from "./backlinks";
 
 export const BOOK_READER_VIEW_TYPE = "waitforit-book-reader";
 const FILE_RELOAD_DEBOUNCE_MS = 300;
@@ -130,6 +131,8 @@ export class BookReaderView extends ItemView {
       getPaginator: () => this.paginator,
       getNavigation: () => this.nav,
       openFile: (file: TFile, opts?: Parameters<BookReaderView["openFile"]>[1]) => this.openFile(file, opts),
+      openBookSource: (src: BookSource, opts?: Parameters<BookReaderView["openBookSource"]>[1]) =>
+        this.openBookSource(src, opts),
       renderChapter: (index: number, options?: Parameters<BookReaderView["renderChapter"]>[1]) =>
         this.renderChapter(index, options),
       applyTransform: (instant?: boolean, dir?: number, prev?: number, preserve?: boolean, skip?: boolean) =>
@@ -430,6 +433,7 @@ export class BookReaderView extends ItemView {
   ): Promise<void> {
     if (this.source?.id !== source.id) {
       if (this.source) this.nav.persistCurrentReadingPosition(true);
+      this.nav.resetReadingPace();
       this.gestures.reset();
       this.paginator.discardPrefetch();
       this.paginator.clearChapterCache();
@@ -712,6 +716,52 @@ export class BookReaderView extends ItemView {
       onOpenShelf: () => this.plugin.openReadingShelf(),
       onExitReader: () => void this.leaveReader(),
     });
+    await this.appendLinkedMentions(source);
+  }
+
+  /** Renders hairline backlink cards under the colophon; hidden entirely when none exist. */
+  private async appendLinkedMentions(source: BookSource): Promise<void> {
+    if (!this.content) return;
+    const files = source.getFiles();
+    if (files.length === 0) return;
+
+    const targetPaths = new Set(files.map((file) => file.path));
+    const targetBasenames = new Set(files.map((file) => file.basename));
+    const rootPath = source.primaryFile?.path ?? null;
+    const resolved = this.app.metadataCache.resolvedLinks;
+
+    const candidates: TFile[] = [];
+    for (const [sourcePath, links] of Object.entries(resolved)) {
+      if (sourcePath === rootPath || targetPaths.has(sourcePath)) continue;
+      if (!Object.keys(links).some((dest) => targetPaths.has(dest))) continue;
+      const file = this.app.vault.getAbstractFileByPath(sourcePath);
+      if (file instanceof TFile && file.extension === "md") candidates.push(file);
+    }
+    if (candidates.length === 0) return;
+
+    candidates.sort((a, b) => a.path.localeCompare(b.path));
+    const mentions: Array<{ file: TFile; excerpt: string }> = [];
+    for (const file of candidates.slice(0, 12)) {
+      const raw = await this.app.vault.cachedRead(file);
+      const excerpt = extractMentionExcerpt(raw, targetBasenames) ?? t("reader.mentionsNoExcerpt");
+      mentions.push({ file, excerpt });
+    }
+
+    const box = this.content.createDiv({ cls: "wf-reader-mentions" });
+    box.createDiv({ cls: "wf-reader-mentions-title", text: t("reader.linkedMentions") });
+    for (const mention of mentions) {
+      const card = box.createEl("button", {
+        cls: "wf-reader-mention-card",
+        attr: { type: "button" },
+      });
+      card.createDiv({ cls: "wf-reader-mention-title", text: mention.file.basename });
+      card.createDiv({ cls: "wf-reader-mention-excerpt", text: mention.excerpt });
+      card.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        this.nav.pushHistoryCheckpoint();
+        void this.openFile(mention.file);
+      });
+    }
   }
 
   /** Exports the whole open book (single note or virtual book) as a Markdown digest note. */
@@ -777,6 +827,7 @@ export class BookReaderView extends ItemView {
       isBookmarked: this.nav.hasBookmarkNearCurrent(),
       globalProgress: this.nav.globalProgress(),
       sectionTitle: this.nav.resolveCurrentSectionTitle(),
+      remainingLabel: this.nav.getRemainingLabel(),
     });
     this.tocRail?.setActiveIndex(this.nav.currentTocIndex());
     this.tocRail?.setBookmarks(

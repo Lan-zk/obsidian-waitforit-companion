@@ -703,6 +703,78 @@ button.wf-reader-colophon-btn:hover {
     color: var(--text-normal);
   }
 }
+/* T-21 End-of-book linked mentions */
+.wf-reader-mentions {
+  margin-top: 1.5rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--background-modifier-border);
+  text-align: left;
+  break-inside: avoid;
+}
+
+.wf-reader-mentions-title {
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  text-align: center;
+  margin-bottom: 0.4rem;
+}
+
+button.wf-reader-mention-card {
+  display: block;
+  width: 100%;
+  appearance: none;
+  padding: 0.55rem 0.15rem;
+  background-color: transparent;
+  border: 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  box-shadow: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.wf-reader-mention-card:last-child {
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+button.wf-reader-mention-card:hover {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+button.wf-reader-mention-card:hover .wf-reader-mention-title {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.wf-reader-mention-title {
+  font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+  font-size: 0.82rem;
+  color: var(--text-normal);
+}
+
+.wf-reader-mention-excerpt {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.wf-reader-remaining-label {
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.wf-reader-remaining-label[hidden] {
+  display: none;
+}
+
 /* Plan 1: StPageFlip-inspired corner curl overlay */
 .wf-curl-layer {
   position: absolute;

@@ -31,6 +31,7 @@ export interface WaitforitCompanionSettings {
   bookAnimate: boolean;
   bookPageStyle: "curl" | "cover";
   readingFolder: string;
+  showRemainingReadingTime: boolean;
   enableMarkdownToc: boolean;
   enableReadingAnnotations: boolean;
   annotationToolbarExpanded: boolean;
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   bookAnimate: true,
   bookPageStyle: "curl",
   readingFolder: "",
+  showRemainingReadingTime: true,
   enableMarkdownToc: true,
   enableReadingAnnotations: true,
   annotationToolbarExpanded: false,
@@ -300,6 +302,11 @@ export class WaitforitSettingTab extends PluginSettingTab {
               placeholder: t("settings.readingFolder.placeholder"),
             },
           },
+          {
+            name: t("settings.showRemainingReadingTime.name"),
+            desc: t("settings.showRemainingReadingTime.desc"),
+            control: { type: "toggle", key: "showRemainingReadingTime" },
+          },
         ],
       },
       {
@@ -389,7 +396,7 @@ export class WaitforitSettingTab extends PluginSettingTab {
     if (key === "enableReadingAnnotations") {
       this.plugin.syncReadingAnnotations();
     }
-    if (key.startsWith("book")) this.plugin.syncBookReader();
+    if (key.startsWith("book") || key === "showRemainingReadingTime") this.plugin.syncBookReader();
     if (
       key === "enableMeadow" ||
       key === "enableSidenotes" ||
