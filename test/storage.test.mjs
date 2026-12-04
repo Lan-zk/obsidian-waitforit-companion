@@ -37,6 +37,7 @@ const DEFAULT_TEST_SETTINGS = {
   bookFontScale: 1.0,
   bookAnimate: true,
   bookPageStyle: "curl",
+  readingFolder: "",
   enableMarkdownToc: true,
   enableReadingAnnotations: true,
   digestFolder: "Reading Notes",

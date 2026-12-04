@@ -21,6 +21,8 @@ const EN_MESSAGES = {
   "cmd.toggleAnnotationsDrawer": "Toggle annotations index drawer",
   "cmd.exportDigest": "Export annotations digest note",
   "cmd.saveExcerpt": "Save selection as excerpt",
+  "cmd.openReadingShelf": "Open reading shelf",
+  "cmd.continueLastReading": "Continue last reading",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -119,6 +121,18 @@ const EN_MESSAGES = {
   "reader.searchNext": "Next match",
   "reader.searchClose": "Close search",
 
+  // Reading shelf
+  "shelf.title": "Reading shelf",
+  "shelf.searchPlaceholder": "Filter by title or path…",
+  "shelf.empty": "No recent books or reading folder notes yet.",
+  "shelf.noMatches": "No books match your filter.",
+  "shelf.unread": "Unread",
+  "shelf.justNow": "Just now",
+  "shelf.minutesAgo": "{n}m ago",
+  "shelf.hoursAgo": "{n}h ago",
+  "shelf.daysAgo": "{n}d ago",
+  "shelf.noRecentNotice": "No recent book reading history yet.",
+
   // Font presets & diagnostics
   "font.latin.default": "Theme default (ET Book)",
   "font.latin.etBook": "ET Book",
@@ -197,6 +211,9 @@ const EN_MESSAGES = {
   "settings.bookPageStyle.desc": "Presentation style when page-turn animation is active.",
   "settings.bookPageStyle.curl": "Realistic page curl",
   "settings.bookPageStyle.cover": "Paper cover slide",
+  "settings.readingFolder.name": "Reading shelf folder",
+  "settings.readingFolder.desc": "Optional vault folder whose notes also appear on the reading shelf alongside recent reads.",
+  "settings.readingFolder.placeholder": "Books",
 
   "settings.groupToc": "Markdown outline",
   "settings.enableMarkdownToc.name": "Enable left-edge heading rail",
@@ -225,6 +242,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.toggleAnnotationsDrawer": "打开 / 关闭批注总览抽屉",
   "cmd.exportDigest": "导出当前文档的批注书摘笔记",
   "cmd.saveExcerpt": "将当前选中文本保存为书摘",
+  "cmd.openReadingShelf": "打开书架面板",
+  "cmd.continueLastReading": "继续上次阅读",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -323,6 +342,18 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "reader.searchNext": "下一个匹配",
   "reader.searchClose": "关闭搜索",
 
+  // Reading shelf
+  "shelf.title": "书架与续读",
+  "shelf.searchPlaceholder": "按标题或路径筛选…",
+  "shelf.empty": "暂无最近阅读记录或指定书架目录笔记。",
+  "shelf.noMatches": "没有符合筛选条件的书籍。",
+  "shelf.unread": "未读",
+  "shelf.justNow": "刚刚",
+  "shelf.minutesAgo": "{n} 分钟前",
+  "shelf.hoursAgo": "{n} 小时前",
+  "shelf.daysAgo": "{n} 天前",
+  "shelf.noRecentNotice": "尚无最近翻书阅读记录。",
+
   // Font presets & diagnostics
   "font.latin.default": "跟随主题默认（ET Book）",
   "font.latin.etBook": "ET Book（内置经典书刊）",
@@ -401,6 +432,9 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "settings.bookPageStyle.desc": "开启翻页动画时使用的切页质感。",
   "settings.bookPageStyle.curl": "仿真折角卷页",
   "settings.bookPageStyle.cover": "纸片覆盖抽页",
+  "settings.readingFolder.name": "书架来源目录",
+  "settings.readingFolder.desc": "可选的仓库文件夹路径；除最近阅读记录外，该目录下的笔记也会收录进书架面板。",
+  "settings.readingFolder.placeholder": "Books",
 
   "settings.groupToc": "Markdown 目录导航",
   "settings.enableMarkdownToc.name": "启用左缘隐墨刻度尺目录",

@@ -8,6 +8,7 @@ import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
+import { ReadingShelfModal, resolveFileForShelfEntry } from "./reader/shelf-modal";
 import {
   DEFAULT_SETTINGS,
   WaitforitSettingTab,
@@ -301,6 +302,22 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "open-reading-shelf",
+      name: t("cmd.openReadingShelf"),
+      callback: () => {
+        this.openReadingShelf();
+      },
+    });
+
+    this.addCommand({
+      id: "continue-last-reading",
+      name: t("cmd.continueLastReading"),
+      callback: () => {
+        void this.continueLastReading();
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;
@@ -590,6 +607,31 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.bookRecords = res.books;
       this.schedulePersistedSave(false);
     }
+  }
+
+  /** Opens the minimalist paper-and-ink reading shelf modal. */
+  openReadingShelf(): void {
+    new ReadingShelfModal(this.app, this, (entry) => {
+      const file = resolveFileForShelfEntry(this.app, entry);
+      if (file) {
+        void this.openBookReader(file);
+      }
+    }).open();
+  }
+
+  /** Re-opens the most recently read existing book from storage. */
+  async continueLastReading(): Promise<void> {
+    for (const rec of this.getRecentBooks()) {
+      const colonIdx = rec.bookId.indexOf(":");
+      const relPath = colonIdx >= 0 ? rec.bookId.slice(colonIdx + 1) : rec.bookId;
+      const abstractFile = this.app.vault.getAbstractFileByPath(relPath);
+      if (abstractFile instanceof TFile && abstractFile.extension === "md") {
+        await this.openBookReader(abstractFile);
+        return;
+      }
+    }
+    new Notice(t("shelf.noRecentNotice"));
+    this.openReadingShelf();
   }
 
   /** Opens the note in the book reader, respecting pinned tabs. */

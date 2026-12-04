@@ -30,6 +30,7 @@ export interface WaitforitCompanionSettings {
   bookFontScale: number;
   bookAnimate: boolean;
   bookPageStyle: "curl" | "cover";
+  readingFolder: string;
   enableMarkdownToc: boolean;
   enableReadingAnnotations: boolean;
   annotationToolbarExpanded: boolean;
@@ -56,6 +57,7 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   bookFontScale: 1.0,
   bookAnimate: true,
   bookPageStyle: "curl",
+  readingFolder: "",
   enableMarkdownToc: true,
   enableReadingAnnotations: true,
   annotationToolbarExpanded: false,
@@ -283,6 +285,15 @@ export class WaitforitSettingTab extends PluginSettingTab {
                 curl: t("settings.bookPageStyle.curl"),
                 cover: t("settings.bookPageStyle.cover"),
               },
+            },
+          },
+          {
+            name: t("settings.readingFolder.name"),
+            desc: t("settings.readingFolder.desc"),
+            control: {
+              type: "text",
+              key: "readingFolder",
+              placeholder: t("settings.readingFolder.placeholder"),
             },
           },
         ],

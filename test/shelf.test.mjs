@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import esbuild from "esbuild";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+async function loadShelfCore() {
+  const built = await esbuild.build({
+    entryPoints: [path.join(ROOT, "src", "reader", "shelf-core.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    target: "es2022",
+  });
+  const code = built.outputFiles[0].text;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`;
+  return import(dataUrl);
+}
+
+test("buildShelfEntries sorts recent reads descending, removes dead links, and merges readingFolder", async () => {
+  const { buildShelfEntries, filterShelfEntries } = await loadShelfCore();
+  const records = [
+    {
+      bookId: "file:Library/OldBook.md",
+      title: "Old Book",
+      position: { chapterIndex: 0, ratio: 0.25, updatedAt: 1000 },
+      bookmarks: [],
+      lastReadAt: 1000,
+    },
+    {
+      bookId: "file:Deleted/Gone.md",
+      title: "Ghost Book",
+      position: { chapterIndex: 0, ratio: 0.5, updatedAt: 9000 },
+      bookmarks: [],
+      lastReadAt: 9000,
+    },
+    {
+      bookId: "file:Notes/Latest.md",
+      title: "Latest Essay",
+      position: { chapterIndex: 2, ratio: 0.8, updatedAt: 5000 },
+      bookmarks: [],
+      lastReadAt: 5000,
+      stats: { lastProgressRatio: 0.72 },
+    },
+  ];
+  const vaultFiles = [
+    { path: "Library/OldBook.md", basename: "OldBook" },
+    { path: "Library/Unread.md", basename: "Unread" },
+    { path: "Other/Skip.md", basename: "Skip" },
+  ];
+  const existing = new Set(["Library/OldBook.md", "Library/Unread.md", "Notes/Latest.md", "Other/Skip.md"]);
+
+  const items = buildShelfEntries({
+    records,
+    vaultFiles,
+    readingFolder: "Library",
+    pathExists: (p) => existing.has(p),
+  });
+
+  assert.equal(items.length, 3);
+  assert.equal(items[0].path, "Notes/Latest.md");
+  assert.equal(items[0].progressPct, 72);
+  assert.equal(items[1].path, "Library/OldBook.md");
+  assert.equal(items[1].progressPct, 25);
+  assert.equal(items[2].path, "Library/Unread.md");
+  assert.equal(items[2].hasHistory, false);
+
+  assert.equal(filterShelfEntries(items, "unread").length, 1);
+  assert.equal(filterShelfEntries(items, "library/").length, 2);
+});
