@@ -225,6 +225,25 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "toggle-annotations-drawer",
+      name: t("cmd.toggleAnnotationsDrawer"),
+      checkCallback: (checking: boolean) => {
+        if (!this.settings.enableReadingAnnotations) return false;
+        const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
+        if (readerView) {
+          if (!checking) readerView.toggleAnnotationDrawer();
+          return true;
+        }
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (markdownView?.file && markdownView.getMode() === "preview") {
+          if (!checking) this.readingAnnotations?.toggleActiveDrawer();
+          return true;
+        }
+        return false;
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;

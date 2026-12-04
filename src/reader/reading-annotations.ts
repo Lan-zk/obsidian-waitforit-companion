@@ -32,6 +32,7 @@ import {
   type ExtractedSelection,
   type ReaderToolMode,
 } from "./annotation-ui";
+import { AnnotationDrawer } from "./annotation-drawer";
 import { parseFootnoteMeta, resolveFootnoteFromMeta } from "./footnotes";
 import { stripFrontmatter } from "./markdown-utils";
 import { extractFootnoteRefDescriptor } from "./sidenotes";
@@ -50,6 +51,7 @@ export class AnnotationSession {
   readonly topBar: AnnotationTopBar;
   readonly floatBar: AnnotationFloatBar;
   readonly notePopover: AnnotationNotePopover;
+  readonly drawer: AnnotationDrawer;
 
   private activeSelection: ExtractedSelection | null = null;
   private selectionTimer: number | null = null;
@@ -71,6 +73,9 @@ export class AnnotationSession {
           opts.plugin.settings.annotationBrushColor = color;
           void opts.plugin.saveSettings();
           opts.plugin.syncAnnotationToolbars();
+        },
+        onToggleDrawer: () => {
+          this.toggleDrawer();
         },
         onStateChange: ({ enabled, expanded, mode }) => {
           opts.adapter.onToolbarStateChange?.(enabled && (expanded || mode !== "browse"), enabled);
@@ -110,6 +115,15 @@ export class AnnotationSession {
     });
 
     this.notePopover = new AnnotationNotePopover(opts.hostEl);
+    this.drawer = new AnnotationDrawer({
+      app: opts.plugin.app,
+      hostEl: opts.hostEl,
+      adapter: opts.adapter,
+      mutateFile: async (file, updater) => this.mutateFile(file, (raw) => updater(raw) ?? raw),
+      onStateChange: (open) => {
+        this.topBar.setDrawerOpen(open);
+      },
+    });
   }
 
   private get win(): Window {
@@ -136,11 +150,20 @@ export class AnnotationSession {
     return this.notePopover.isOpen();
   }
 
+  isDrawerOpen(): boolean {
+    return this.drawer.isOpen();
+  }
+
+  toggleDrawer(): void {
+    this.drawer.toggle();
+  }
+
   contains(target: EventTarget | null): boolean {
     return (
       this.topBar.contains(target) ||
       this.floatBar.contains(target) ||
-      this.notePopover.contains(target)
+      this.notePopover.contains(target) ||
+      this.drawer.contains(target)
     );
   }
 
@@ -151,6 +174,7 @@ export class AnnotationSession {
     if (!this.opts.plugin.settings.enableReadingAnnotations) {
       this.floatBar.hide();
       this.notePopover.close();
+      this.drawer.close(false);
     }
   }
 
@@ -172,6 +196,10 @@ export class AnnotationSession {
     if (this.notePopover.isOpen()) {
       this.notePopover.close();
       this.opts.adapter.focus?.();
+      return true;
+    }
+    if (this.drawer.isOpen()) {
+      this.drawer.close(true);
       return true;
     }
     if (this.floatBar.isOpen()) {
@@ -408,8 +436,8 @@ export class AnnotationSession {
     this.clearBrowserSelection();
   }
 
-  async mutateFile(file: TFile, updater: (raw: string) => string): Promise<void> {
-    if (this.mutating) return;
+  async mutateFile(file: TFile, updater: (raw: string) => string): Promise<boolean> {
+    if (this.mutating) return false;
     this.mutating = true;
     try {
       this.opts.adapter.beforeMutation?.();
@@ -421,7 +449,9 @@ export class AnnotationSession {
       });
       if (changed) {
         await this.opts.adapter.refreshAfterMutation(file);
+        void this.drawer.refreshIfOpen();
       }
+      return changed;
     } finally {
       this.mutating = false;
     }
@@ -446,6 +476,7 @@ export class AnnotationSession {
     this.clearSelectionTimer();
     this.floatBar.hide();
     this.notePopover.close();
+    this.drawer.destroy();
     this.topBar.destroy();
   }
 }
@@ -533,6 +564,19 @@ export class ReadingAnnotationController {
 
   isToolbarActive(view: MarkdownView): boolean {
     return this.attached.get(view)?.session.isToolbarActive() ?? false;
+  }
+
+  toggleActiveDrawer(): boolean {
+    const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || view.getMode() !== "preview") return false;
+    let entry = this.attached.get(view);
+    if (!entry) {
+      this.refreshAll();
+      entry = this.attached.get(view);
+    }
+    if (!entry) return false;
+    entry.session.toggleDrawer();
+    return true;
   }
 
   scheduleRefreshAll(): void {

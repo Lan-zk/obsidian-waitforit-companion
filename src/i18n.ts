@@ -18,6 +18,7 @@ const EN_MESSAGES = {
   "cmd.toggleBookPageMode": "Toggle book reader single or two-page layout",
   "cmd.toggleMarkdownToc": "Toggle Markdown table of contents",
   "cmd.toggleAnnotationToolbar": "Toggle reading annotation toolbar",
+  "cmd.toggleAnnotationsDrawer": "Toggle annotations index drawer",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -27,6 +28,7 @@ const EN_MESSAGES = {
   "action.switchToSingle": "Switch to single-page book",
   "action.switchToDouble": "Switch to two-page spread",
   "action.annotationToolbar": "Reading annotation tools",
+  "action.annotationsDrawer": "Annotations index",
 
   // Annotations
   "anno.toolsToggle": "Annotate",
@@ -63,6 +65,14 @@ const EN_MESSAGES = {
   "anno.crossBlockNotice": "Please select text within a single paragraph to mark.",
   "anno.notMatchedNotice": "Could not locate selected text in source Markdown.",
   "anno.readOnlyNotice": "No writable Markdown file for this view.",
+  "anno.drawerTitle": "Annotations",
+  "anno.drawerClose": "Close annotations index",
+  "anno.drawerEmpty": "No highlights, underlines, or margin notes in this document yet.",
+  "anno.filterAll": "All",
+  "anno.filterNotes": "Notes",
+  "anno.filterEmpty": "No annotations match the selected filter.",
+  "anno.drawerAddNote": "Add margin note",
+  "anno.drawerLine": "Line {n}",
 
   // Reader UI
   "reader.titlePrefix": "Book: {name}",
@@ -193,6 +203,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.toggleBookPageMode": "切换翻书单页 / 双页版式",
   "cmd.toggleMarkdownToc": "切换 Markdown 笔记目录",
   "cmd.toggleAnnotationToolbar": "展开 / 收起阅读标注工具栏",
+  "cmd.toggleAnnotationsDrawer": "打开 / 关闭批注总览抽屉",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -202,6 +213,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "action.switchToSingle": "切换为单页书籍",
   "action.switchToDouble": "切换为双页对开",
   "action.annotationToolbar": "阅读标注工具栏",
+  "action.annotationsDrawer": "批注总览",
 
   // Annotations
   "anno.toolsToggle": "标注",
@@ -238,6 +250,14 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "anno.crossBlockNotice": "请在同一段落内选中文字进行标注。",
   "anno.notMatchedNotice": "未能将选中文字精确定位到原文。",
   "anno.readOnlyNotice": "当前视图没有可写入的 Markdown 文件。",
+  "anno.drawerTitle": "批注总览",
+  "anno.drawerClose": "关闭批注总览",
+  "anno.drawerEmpty": "当前文档尚无高亮、下划线或边注。",
+  "anno.filterAll": "全部",
+  "anno.filterNotes": "笔记",
+  "anno.filterEmpty": "当前筛选条件下暂无匹配批注。",
+  "anno.drawerAddNote": "补充批注",
+  "anno.drawerLine": "第 {n} 行",
 
   // Reader UI
   "reader.titlePrefix": "书籍：{name}",

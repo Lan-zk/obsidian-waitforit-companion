@@ -141,6 +141,17 @@ body.is-mobile .wf-anno-note-input {
   font-size: 16px;
 }
 
+body.is-mobile .wf-anno-drawer {
+  inset: auto 12px calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px) 12px;
+  width: auto;
+  max-height: 56vh;
+  max-height: 56dvh;
+}
+
+body.is-mobile .markdown-reading-view .wf-anno-drawer {
+  bottom: calc(var(--wf-mobile-nav-clearance, 88px) + 8px);
+}
+
 @media (width <= 600px) {
   .wf-anno-btn-label {
     display: none;

@@ -368,7 +368,8 @@ export class ReaderGestureController {
     if (
       this.host.getTocRail()?.contains(target) ||
       this.host.getFootnotePopover()?.contains(target) ||
-      this.host.getSearchOverlay()?.contains(target)
+      this.host.getSearchOverlay()?.contains(target) ||
+      this.host.getAnnotationSession()?.contains(target)
     ) {
       return;
     }
@@ -423,7 +424,7 @@ export class ReaderGestureController {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
       target?.closest(
-        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop"
+        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer"
       )
     ) {
       return;
@@ -679,7 +680,7 @@ export class ReaderGestureController {
       annotations?.isPenMode() ||
       annotations?.contains(target) ||
       target?.closest(
-        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, a, button, input"
+        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer, a, button, input"
       )
     ) {
       return;
@@ -893,7 +894,7 @@ export class ReaderGestureController {
       const viewport = this.host.getViewportEl();
       if (
         !annotations?.isPenMode() &&
-        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop") &&
+        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer") &&
         viewport
       ) {
         const rect = viewport.getBoundingClientRect();

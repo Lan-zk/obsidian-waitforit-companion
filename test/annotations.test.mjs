@@ -239,4 +239,18 @@ test("extractAnnotationsIndex extracts highlights, underlines, attached & standa
   });
   assert.ok(emptyDigest.includes("annotation_count: 0"));
   assert.ok(!emptyDigest.includes("## "));
+
+  const { filterAnnotationRecords, groupAnnotationsByHeading } = await loadAnnotationsModule();
+  assert.equal(filterAnnotationRecords(records, "all").length, 4);
+  assert.equal(filterAnnotationRecords(records, "notes").length, 2);
+  assert.equal(filterAnnotationRecords(records, "plain").length, 1);
+  assert.equal(filterAnnotationRecords(records, "red").length, 1);
+  assert.equal(filterAnnotationRecords(records, "blue").length, 0);
+
+  const grouped = groupAnnotationsByHeading(records, "Untitled");
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].heading, "Chapter One");
+  assert.equal(grouped[0].items.length, 3);
+  assert.equal(grouped[1].heading, "Section Two");
+  assert.equal(grouped[1].items.length, 1);
 });

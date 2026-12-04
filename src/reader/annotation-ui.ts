@@ -390,6 +390,7 @@ export interface AnnotationTopBarCallbacks {
   onToggleExpand: (expanded: boolean) => void;
   onModeChange: (mode: ReaderToolMode) => void;
   onBrushColorChange: (color: HighlightColor) => void;
+  onToggleDrawer?: () => void;
   onStateChange?: (state: { enabled: boolean; expanded: boolean; mode: ReaderToolMode }) => void;
 }
 
@@ -398,6 +399,7 @@ export class AnnotationTopBar {
   private readonly barEl: HTMLDivElement;
   private readonly modeButtons = new Map<ReaderToolMode, HTMLButtonElement>();
   private readonly swatchButtons: Map<HighlightColor, HTMLButtonElement>;
+  private readonly drawerBtn: HTMLButtonElement | null = null;
 
   private enabled = true;
   private expanded = false;
@@ -453,6 +455,23 @@ export class AnnotationTopBar {
       }
     });
     this.barEl.createDiv({ cls: "wf-anno-sep" });
+
+    if (callbacks.onToggleDrawer) {
+      this.drawerBtn = this.barEl.createEl("button", {
+        cls: "wf-anno-btn",
+        attr: {
+          type: "button",
+          "aria-label": t("action.annotationsDrawer"),
+          title: t("action.annotationsDrawer"),
+        },
+      });
+      setIcon(this.drawerBtn, "notebook-text");
+      this.drawerBtn.addEventListener("mousedown", (evt) => evt.preventDefault());
+      this.drawerBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        this.callbacks.onToggleDrawer?.();
+      });
+    }
 
     const collapseBtn = this.barEl.createEl("button", {
       cls: "wf-anno-btn",
@@ -513,6 +532,12 @@ export class AnnotationTopBar {
     this.brushColor = color;
     this.syncDom();
     if (notify) this.callbacks.onBrushColorChange(color);
+  }
+
+  setDrawerOpen(open: boolean): void {
+    if (!this.drawerBtn) return;
+    this.drawerBtn.classList.toggle("is-active", open);
+    this.drawerBtn.setAttribute("aria-pressed", open ? "true" : "false");
   }
 
   private syncDom(): void {

@@ -218,6 +218,39 @@ export function extractAnnotationsIndex(
   return records;
 }
 
+export type AnnotationFilter = "all" | "notes" | HighlightColor;
+
+export function filterAnnotationRecords(
+  records: readonly AnnotationRecord[],
+  filter: AnnotationFilter
+): AnnotationRecord[] {
+  if (filter === "all") return [...records];
+  if (filter === "notes") {
+    return records.filter(
+      (r) => r.kind === "note" || Boolean(r.footnoteLabel) || Boolean(r.noteText?.trim())
+    );
+  }
+  return records.filter((r) => r.kind === "highlight" && r.color === filter);
+}
+
+export function groupAnnotationsByHeading(
+  records: readonly AnnotationRecord[],
+  untitledLabel: string
+): Array<{ heading: string; line: number | null; items: AnnotationRecord[] }> {
+  const groups = new Map<string, { heading: string; line: number | null; items: AnnotationRecord[] }>();
+  for (const rec of records) {
+    const title = rec.heading?.trim() || untitledLabel;
+    const key = `${rec.headingLine ?? -1}:${title}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(rec);
+    } else {
+      groups.set(key, { heading: title, line: rec.headingLine, items: [rec] });
+    }
+  }
+  return Array.from(groups.values());
+}
+
 const DEFAULT_COLOR_LABELS: Record<HighlightColor, string> = {
   plain: "Plain",
   red: "Red",

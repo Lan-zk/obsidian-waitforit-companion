@@ -196,6 +196,7 @@ export class BookReaderView extends ItemView {
       this.annotationSession?.toggleToolbarExpanded();
     });
     this.annotationActionBtn.classList.add("wf-annotation-action");
+    this.addAction("notebook-text", t("action.annotationsDrawer"), () => this.toggleAnnotationDrawer());
     this.addAction("search", t("action.searchInBook"), () => this.toggleSearch());
     this.addAction("file-text", t("action.returnToNote"), () => void this.leaveReader());
 
@@ -246,7 +247,7 @@ export class BookReaderView extends ItemView {
         scrollToLine: async (line, anchor) => {
           if (!this.source) return;
           const ratio = anchor?.hint ?? null;
-          await this.openBookSource(this.source, { chapterIndex: this.chapterIndex, pageRatio: ratio, anchor: anchor ?? null });
+          await this.openBookSource(this.source, { pageRatio: ratio, anchor: anchor ?? null });
           void line;
         },
         focus: () => this.viewport?.focus(),
@@ -394,6 +395,11 @@ export class BookReaderView extends ItemView {
   /** Toggles the collapsible annotation brush toolbar in this book reader pane. */
   toggleAnnotationToolbar(): void {
     this.annotationSession?.toggleToolbarExpanded();
+  }
+
+  /** Toggles the Annotations Index Drawer in this book reader pane. */
+  toggleAnnotationDrawer(): void {
+    this.annotationSession?.toggleDrawer();
   }
 
   /** Syncs annotation toolbar state from plugin settings without re-measuring pages. */
