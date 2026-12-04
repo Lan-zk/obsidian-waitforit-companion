@@ -729,6 +729,11 @@ export class BookReaderView extends ItemView {
     const targetPaths = new Set(files.map((file) => file.path));
     const targetBasenames = new Set(files.map((file) => file.basename));
     const rootPath = source.primaryFile?.path ?? null;
+    // A virtual book's index note is not a chapter, but mentions of it still belong to the book.
+    if (source.primaryFile) {
+      targetPaths.add(source.primaryFile.path);
+      targetBasenames.add(source.primaryFile.basename);
+    }
     const resolved = this.app.metadataCache.resolvedLinks;
 
     const candidates: TFile[] = [];
