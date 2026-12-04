@@ -5,9 +5,276 @@
  */
 import { Component, MarkdownRenderer, setIcon, type App } from "obsidian";
 import { t } from "../i18n";
+import type { WaitforitCompanionSettings } from "../settings";
+import { extractFrontmatter } from "./chapters";
 import type { TocEntry } from "./chapters";
 import type { SearchHit } from "./search";
 import { TocRailWidget, type TocBookmarkItem, type TocPreviewData } from "./toc-rail";
+
+export function countReadableWords(rawMarkdown: string): number {
+  const { body } = extractFrontmatter(rawMarkdown);
+  const stripped = body
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`\n]+`/g, " ")
+    .replace(/\[\^[^\]\s]+\]:[^\n]*/g, " ")
+    .replace(/\[\^[^\]\s]+\]/g, " ")
+    .replace(/==[🔴🟠🟡🟢🔵🟣]?/g, " ")
+    .replace(/<\/?u>/gi, " ")
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => alias || target)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  const cjkMatches = stripped.match(/[\u3400-\u9fff\uf900-\ufaff]/g);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const latinOnly = stripped.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, " ");
+  const latinWords = latinOnly.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g);
+  return cjkCount + (latinWords ? latinWords.length : 0);
+}
+
+export interface BookColophonStats {
+  words: number;
+  pages: number;
+  annotations: number;
+}
+
+export function renderBookColophon(
+  contentEl: HTMLElement,
+  params: {
+    title: string;
+    stats: BookColophonStats;
+    hasFile: boolean;
+    onExportDigest: () => void;
+    onOpenShelf: () => void;
+    onExitReader: () => void;
+  }
+): HTMLDivElement {
+  const box = contentEl.createDiv({ cls: "wf-reader-colophon" });
+  box.createDiv({
+    cls: "wf-reader-colophon-ornament",
+    text: `❧ ${t("reader.colophonFinis")}`,
+  });
+  box.createDiv({ cls: "wf-reader-colophon-title", text: params.title });
+
+  const meta = box.createDiv({ cls: "wf-reader-colophon-meta" });
+  meta.createSpan({ text: t("reader.colophonWords", { n: params.stats.words }) });
+  meta.createSpan({ cls: "wf-reader-colophon-dot", text: "·" });
+  const pagesSpan = meta.createSpan({
+    cls: "wf-reader-colophon-pages",
+    text: t("reader.colophonPages", { n: params.stats.pages }),
+  });
+  void pagesSpan;
+  meta.createSpan({ cls: "wf-reader-colophon-dot", text: "·" });
+  meta.createSpan({ text: t("reader.colophonNotes", { n: params.stats.annotations }) });
+
+  const actions = box.createDiv({ cls: "wf-reader-colophon-actions" });
+  if (params.hasFile) {
+    const exportBtn = actions.createEl("button", {
+      cls: "wf-reader-colophon-btn",
+      text: t("reader.colophonExport"),
+      attr: { type: "button" },
+    });
+    exportBtn.addEventListener("click", (evt) => {
+      evt.stopPropagation();
+      params.onExportDigest();
+    });
+  }
+
+  const shelfBtn = actions.createEl("button", {
+    cls: "wf-reader-colophon-btn",
+    text: t("reader.colophonShelf"),
+    attr: { type: "button" },
+  });
+  shelfBtn.addEventListener("click", (evt) => {
+    evt.stopPropagation();
+    params.onOpenShelf();
+  });
+
+  const exitBtn = actions.createEl("button", {
+    cls: "wf-reader-colophon-btn",
+    text: t("reader.colophonExit"),
+    attr: { type: "button" },
+  });
+  exitBtn.addEventListener("click", (evt) => {
+    evt.stopPropagation();
+    params.onExitReader();
+  });
+
+  return box;
+}
+
+export class ReaderAppearancePopover {
+  private rootEl: HTMLDivElement | null = null;
+  private scaleValEl: HTMLSpanElement | null = null;
+  private layoutBtns = new Map<WaitforitCompanionSettings["bookPageMode"], HTMLButtonElement>();
+  private styleBtns = new Map<WaitforitCompanionSettings["bookPageStyle"], HTMLButtonElement>();
+  private animBtn: HTMLButtonElement | null = null;
+
+  constructor(
+    private readonly viewport: HTMLElement,
+    private readonly getSettings: () => WaitforitCompanionSettings,
+    private readonly onUpdateSetting: <K extends keyof WaitforitCompanionSettings>(
+      key: K,
+      value: WaitforitCompanionSettings[K]
+    ) => void,
+    private readonly onClose?: (refocus: boolean) => void
+  ) {}
+
+  isOpen(): boolean {
+    return this.rootEl !== null;
+  }
+
+  contains(target: EventTarget | null): boolean {
+    return target instanceof Node && this.rootEl !== null && this.rootEl.contains(target);
+  }
+
+  toggle(): boolean {
+    if (this.rootEl) {
+      this.close(true);
+      return false;
+    }
+    this.open();
+    return true;
+  }
+
+  open(): void {
+    if (this.rootEl) return;
+    const pop = this.viewport.createDiv({
+      cls: "wf-reader-aa-pop",
+      attr: { role: "dialog", "aria-label": t("reader.aaTitle") },
+    });
+    if (this.viewport.clientWidth < 560) {
+      pop.classList.add("is-sheet");
+    }
+    pop.addEventListener("pointerdown", (evt) => evt.stopPropagation());
+
+    const head = pop.createDiv({ cls: "wf-reader-aa-head" });
+    head.createSpan({ cls: "wf-reader-aa-title", text: t("reader.aaTitle") });
+    const closeBtn = head.createEl("button", {
+      cls: "wf-reader-overlay-close clickable-icon",
+      text: "×",
+      attr: { type: "button", "aria-label": t("reader.aaClose") },
+    });
+    closeBtn.addEventListener("click", (evt) => {
+      evt.stopPropagation();
+      this.close(true);
+    });
+
+    const body = pop.createDiv({ cls: "wf-reader-aa-body" });
+
+    // Font scale stepper
+    const scaleRow = body.createDiv({ cls: "wf-reader-aa-row" });
+    scaleRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaScale") });
+    const scaleGroup = scaleRow.createDiv({ cls: "wf-reader-aa-seg" });
+    const decBtn = scaleGroup.createEl("button", {
+      cls: "wf-reader-aa-btn",
+      text: "A−",
+      attr: { type: "button" },
+    });
+    this.scaleValEl = scaleGroup.createSpan({ cls: "wf-reader-aa-val" });
+    const incBtn = scaleGroup.createEl("button", {
+      cls: "wf-reader-aa-btn",
+      text: "A+",
+      attr: { type: "button" },
+    });
+    decBtn.addEventListener("click", () => this.stepScale(-0.05));
+    incBtn.addEventListener("click", () => this.stepScale(0.05));
+
+    // Page mode
+    const modeRow = body.createDiv({ cls: "wf-reader-aa-row" });
+    modeRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaLayout") });
+    const modeGroup = modeRow.createDiv({ cls: "wf-reader-aa-seg" });
+    this.layoutBtns.clear();
+    const modes: Array<[WaitforitCompanionSettings["bookPageMode"], string]> = [
+      ["auto", t("reader.aaLayoutAuto")],
+      ["single", t("reader.aaLayoutSingle")],
+      ["double", t("reader.aaLayoutDouble")],
+    ];
+    for (const [val, label] of modes) {
+      const btn = modeGroup.createEl("button", {
+        cls: "wf-reader-aa-btn",
+        text: label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        this.onUpdateSetting("bookPageMode", val);
+        this.syncState();
+      });
+      this.layoutBtns.set(val, btn);
+    }
+
+    // Turn style + animation
+    const styleRow = body.createDiv({ cls: "wf-reader-aa-row" });
+    styleRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaTurnStyle") });
+    const styleGroup = styleRow.createDiv({ cls: "wf-reader-aa-seg" });
+    this.styleBtns.clear();
+    const styles: Array<[WaitforitCompanionSettings["bookPageStyle"], string]> = [
+      ["curl", t("reader.aaStyleCurl")],
+      ["cover", t("reader.aaStyleCover")],
+    ];
+    for (const [val, label] of styles) {
+      const btn = styleGroup.createEl("button", {
+        cls: "wf-reader-aa-btn",
+        text: label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        this.onUpdateSetting("bookPageStyle", val);
+        this.syncState();
+      });
+      this.styleBtns.set(val, btn);
+    }
+
+    const animRow = body.createDiv({ cls: "wf-reader-aa-row" });
+    animRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaAnimate") });
+    this.animBtn = animRow.createEl("button", {
+      cls: "wf-reader-aa-btn wf-reader-aa-toggle",
+      attr: { type: "button" },
+    });
+    this.animBtn.addEventListener("click", () => {
+      const next = !this.getSettings().bookAnimate;
+      this.onUpdateSetting("bookAnimate", next);
+      this.syncState();
+    });
+
+    this.rootEl = pop;
+    this.syncState();
+  }
+
+  private stepScale(delta: number): void {
+    const cur = this.getSettings().bookFontScale;
+    const next = Math.max(0.7, Math.min(1.6, Math.round((cur + delta) * 20) / 20));
+    if (next === cur) return;
+    this.onUpdateSetting("bookFontScale", next);
+    this.syncState();
+  }
+
+  syncState(): void {
+    if (!this.rootEl) return;
+    const s = this.getSettings();
+    this.scaleValEl?.setText(`${Math.round(s.bookFontScale * 100)}%`);
+    for (const [mode, btn] of this.layoutBtns.entries()) {
+      btn.classList.toggle("is-active", s.bookPageMode === mode);
+    }
+    for (const [style, btn] of this.styleBtns.entries()) {
+      btn.classList.toggle("is-active", s.bookPageStyle === style);
+    }
+    if (this.animBtn) {
+      this.animBtn.classList.toggle("is-active", s.bookAnimate);
+      this.animBtn.setText(s.bookAnimate ? "ON" : "OFF");
+      this.animBtn.setAttribute("aria-pressed", s.bookAnimate ? "true" : "false");
+    }
+  }
+
+  close(refocus = false): boolean {
+    if (!this.rootEl) return false;
+    this.rootEl.remove();
+    this.rootEl = null;
+    this.scaleValEl = null;
+    this.animBtn = null;
+    this.layoutBtns.clear();
+    this.styleBtns.clear();
+    this.onClose?.(refocus);
+    return true;
+  }
+}
 
 export class BookTocRail {
   private readonly widget: TocRailWidget<TocEntry>;

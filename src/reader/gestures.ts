@@ -63,6 +63,7 @@ export interface ScopeHost {
   getAnnotationSession(): AnnotationSession | null;
   getSearchOverlay(): SearchOverlay | null;
   getFootnotePopover(): FootnotePopover | null;
+  getAppearancePopover?(): { isOpen(): boolean; close(refocus?: boolean): boolean } | null;
   getTotalPages(): number;
   openSearch(): void;
   goNext(instant?: boolean): Promise<boolean>;
@@ -109,6 +110,12 @@ export function createReaderScope(
         return false;
       }
       if (key === "Escape") {
+        const aaPop = host.getAppearancePopover?.();
+        if (aaPop?.isOpen()) {
+          event.preventDefault();
+          aaPop.close(true);
+          return false;
+        }
         if (host.getAnnotationSession()?.handleEscape()) {
           event.preventDefault();
           return false;
@@ -185,6 +192,7 @@ export interface GestureHost {
   getFootnotePopover(): FootnotePopover | null;
   getSearchOverlay(): SearchOverlay | null;
   getAnnotationSession(): AnnotationSession | null;
+  getAppearancePopover?(): { isOpen(): boolean; contains(t: EventTarget | null): boolean; close(refocus?: boolean): boolean } | null;
   getPage(): number;
   getTotalPages(): number;
   isAtBookStart(): boolean;
@@ -372,6 +380,7 @@ export class ReaderGestureController {
       this.host.getTocRail()?.contains(target) ||
       this.host.getFootnotePopover()?.contains(target) ||
       this.host.getSearchOverlay()?.contains(target) ||
+      this.host.getAppearancePopover?.()?.contains(target) ||
       this.host.getAnnotationSession()?.contains(target)
     ) {
       return;
@@ -392,6 +401,12 @@ export class ReaderGestureController {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    const aaPop = this.host.getAppearancePopover?.();
+    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+      this.lastOverlayDismissAt = Date.now();
+      aaPop.close();
+      return;
+    }
     const annotations = this.host.getAnnotationSession();
     if (annotations?.contains(event.target)) {
       return;
@@ -427,7 +442,7 @@ export class ReaderGestureController {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
       target?.closest(
-        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer"
+        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-aa-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer"
       )
     ) {
       return;
@@ -563,6 +578,12 @@ export class ReaderGestureController {
     if (Date.now() - this.lastTouchAt < 650) return;
 
     const target = event.target instanceof HTMLElement ? event.target : null;
+    const aaPop = this.host.getAppearancePopover?.();
+    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+      this.lastOverlayDismissAt = Date.now();
+      aaPop.close();
+      return;
+    }
     const annotations = this.host.getAnnotationSession();
     if (annotations?.contains(target)) {
       return;
@@ -661,6 +682,7 @@ export class ReaderGestureController {
     const annotations = this.host.getAnnotationSession();
     this.hadOverlayOnTouchStart = Boolean(
       annotations?.isNotePopoverOpen() ||
+        this.host.getAppearancePopover?.()?.isOpen() ||
         this.host.getFootnotePopover()?.isOpen() ||
         this.host.getTocRail()?.isOpen() ||
         this.host.getSearchOverlay()?.isOpen()
@@ -683,7 +705,7 @@ export class ReaderGestureController {
       annotations?.isPenMode() ||
       annotations?.contains(target) ||
       target?.closest(
-        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer, a, button, input"
+        ".wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-aa-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer, a, button, input"
       )
     ) {
       return;
@@ -866,6 +888,12 @@ export class ReaderGestureController {
 
     const tocRail = this.host.getTocRail();
     const footnotePopover = this.host.getFootnotePopover();
+    const aaPop = this.host.getAppearancePopover?.();
+    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+      this.lastOverlayDismissAt = Date.now();
+      aaPop.close();
+      return;
+    }
     const annotations = this.host.getAnnotationSession();
 
     if (!drag.horizontal && Math.abs(dx) < DRAG_CLAIM_PX && Math.abs(dy) < DRAG_CLAIM_PX && dt < 300) {

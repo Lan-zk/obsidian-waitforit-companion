@@ -606,6 +606,80 @@ body.e-ink .wf-reader-scrub-preview {
   fill: currentcolor;
 }
 
+.wf-reader-aa-btn {
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-weight: 500;
+}
+
+.wf-reader-aa-btn.is-active {
+  color: var(--text-normal);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* T-15 End-of-book editorial Colophon */
+.wf-reader-colophon {
+  margin-top: 2.5rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--background-modifier-border);
+  text-align: center;
+  break-inside: avoid;
+}
+
+.wf-reader-colophon-ornament {
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 1.15rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.wf-reader-colophon-title {
+  font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+  font-size: 0.96rem;
+  color: var(--text-normal);
+  margin-bottom: 0.3rem;
+}
+
+.wf-reader-colophon-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.wf-reader-colophon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+button.wf-reader-colophon-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 0.75rem;
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-interface-theme, var(--font-interface));
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+button.wf-reader-colophon-btn:hover {
+  color: var(--text-normal);
+  border-color: var(--wf-ink, var(--text-normal));
+  box-shadow: none;
+}
+
 /* Inline footnote trigger chips inside book reader */
 .wf-reader-fn {
   cursor: pointer;
@@ -1393,6 +1467,111 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type=ma
   height: 100%;
   width: var(--wf-shelf-progress, 0%);
   background-color: var(--wf-ink, var(--text-normal));
+}
+
+/* T-15 Reader Aa Quick Appearance Popover */
+.wf-reader-aa-pop {
+  position: absolute;
+  right: max(1rem, (100% - var(--wf-stage-width, 100%)) / 2);
+  bottom: calc(var(--wf-book-status-height, 36px) + env(safe-area-inset-bottom, 0px) + 10px);
+  z-index: 26;
+  width: min(300px, 100% - 24px);
+  background-color: var(--wf-paper, var(--modal-background, var(--background-primary, #faf9f6)));
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  box-shadow: var(--wf-menu-shadow, 0 8px 24px rgba(25, 24, 22, 0.14));
+  box-sizing: border-box;
+  font-family: var(--font-interface-theme, var(--font-interface));
+}
+
+.wf-reader-aa-pop.is-sheet {
+  inset: auto 12px calc(var(--wf-book-status-height, 36px) + env(safe-area-inset-bottom, 0px) + 10px) 12px;
+  width: auto;
+}
+
+body.e-ink .wf-reader-aa-pop {
+  box-shadow: none;
+  border-color: var(--wf-ink, var(--text-normal));
+}
+
+.wf-reader-aa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.wf-reader-aa-title {
+  font-size: 0.76rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.wf-reader-aa-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.7rem 0.75rem;
+}
+
+.wf-reader-aa-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.wf-reader-aa-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.wf-reader-aa-seg {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.wf-reader-aa-val {
+  min-width: 4.5ch;
+  text-align: center;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 0.25rem;
+}
+
+button.wf-reader-aa-btn {
+  appearance: none;
+  height: 26px;
+  min-width: 34px;
+  padding: 0 0.5rem;
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+button.wf-reader-aa-btn + button.wf-reader-aa-btn {
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+button.wf-reader-aa-btn.is-active {
+  background-color: var(--background-modifier-hover, rgba(0, 0, 0, 0.06));
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+button.wf-reader-aa-btn.wf-reader-aa-toggle {
+  border: 1px solid var(--background-modifier-border);
+  min-width: 44px;
 }
 
 /* MAR-03: Live Preview non-active footnote margin projection & editor authoring extensions */
@@ -2674,6 +2853,12 @@ body.is-mobile .wf-reader-status .clickable-icon {
 
 body.is-mobile .wf-reader-fn-pop.is-sheet {
   bottom: calc(var(--wf-book-status-height) + var(--wf-mobile-nav-clearance, 88px) + 8px);
+}
+
+body.is-mobile .wf-reader-aa-pop,
+body.is-mobile .wf-reader-aa-pop.is-sheet {
+  inset: auto 12px calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px) 12px;
+  width: auto;
 }
 
 body.is-mobile .wf-reader-fn {

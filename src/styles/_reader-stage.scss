@@ -425,6 +425,80 @@ body.e-ink .wf-reader-scrub-preview {
   fill: currentcolor;
 }
 
+.wf-reader-aa-btn {
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-weight: 500;
+}
+
+.wf-reader-aa-btn.is-active {
+  color: var(--text-normal);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* T-15 End-of-book editorial Colophon */
+.wf-reader-colophon {
+  margin-top: 2.5rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--background-modifier-border);
+  text-align: center;
+  break-inside: avoid;
+}
+
+.wf-reader-colophon-ornament {
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 1.15rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.wf-reader-colophon-title {
+  font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
+  font-size: 0.96rem;
+  color: var(--text-normal);
+  margin-bottom: 0.3rem;
+}
+
+.wf-reader-colophon-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.wf-reader-colophon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+button.wf-reader-colophon-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 0.75rem;
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-interface-theme, var(--font-interface));
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+button.wf-reader-colophon-btn:hover {
+  color: var(--text-normal);
+  border-color: var(--wf-ink, var(--text-normal));
+  box-shadow: none;
+}
+
 /* Inline footnote trigger chips inside book reader */
 .wf-reader-fn {
   cursor: pointer;

@@ -989,6 +989,7 @@ export interface ReaderStatusHandles {
   backBtn: HTMLButtonElement;
   prevBtn: HTMLButtonElement;
   nextBtn: HTMLButtonElement;
+  aaBtn: HTMLButtonElement;
   bookmarkBtn: HTMLButtonElement;
   tocBtn: HTMLButtonElement;
   layoutToggleBtn: HTMLButtonElement;
@@ -1042,6 +1043,12 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
   const statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
 
   const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
+  const aaBtn = rightGroup.createEl("button", {
+    cls: "wf-reader-layout-btn wf-reader-aa-btn clickable-icon",
+    text: "Aa",
+    attr: attr(t("action.readerAppearance"), { "aria-pressed": "false" }),
+  });
+
   const bookmarkBtn = rightGroup.createEl("button", {
     cls: "wf-reader-layout-btn wf-reader-bookmark-btn clickable-icon",
     attr: attr(t("reader.bookmarkAdd"), { "aria-pressed": "false" }),
@@ -1070,6 +1077,7 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     backBtn,
     prevBtn,
     nextBtn,
+    aaBtn,
     bookmarkBtn,
     tocBtn,
     layoutToggleBtn,

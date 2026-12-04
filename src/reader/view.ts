@@ -19,7 +19,16 @@ import {
   updateReaderStatusBar,
   type ReaderStatusHandles,
 } from "./navigation";
-import { BookTocRail, FootnotePopover, SearchOverlay } from "./overlays";
+import {
+  BookTocRail,
+  FootnotePopover,
+  ReaderAppearancePopover,
+  SearchOverlay,
+  countReadableWords,
+  renderBookColophon,
+} from "./overlays";
+import { extractAnnotationsIndex } from "./annotations";
+import { exportAnnotationsDigest } from "./digest-export";
 import { PageTurnController } from "./page-turn";
 import { ReaderPaginator } from "./paginator";
 import { AnnotationSession } from "./reading-annotations";
@@ -52,6 +61,7 @@ export class BookReaderView extends ItemView {
 
   private tocRail: BookTocRail | null = null;
   private footnotePopover: FootnotePopover | null = null;
+  private appearancePopover: ReaderAppearancePopover | null = null;
   private searchOverlay: SearchOverlay | null = null;
   private annotationSession: AnnotationSession | null = null;
   private pageTurn: PageTurnController | null = null;
@@ -103,6 +113,7 @@ export class BookReaderView extends ItemView {
       getPageTurn: () => this.pageTurn,
       getTocRail: () => this.tocRail,
       getFootnotePopover: () => this.footnotePopover,
+      getAppearancePopover: () => this.appearancePopover,
       getSearchOverlay: () => this.searchOverlay,
       getAnnotationSession: () => this.annotationSession,
       getPaginator: () => this.paginator,
@@ -140,6 +151,12 @@ export class BookReaderView extends ItemView {
         if (split) this.tocRail?.setEntries(split.toc, this.nav.currentTocIndex());
         this.updateStatus();
         this.footnotePopover?.reposition();
+        const colPages = this.content?.querySelector<HTMLElement>(".wf-reader-colophon-pages");
+        if (colPages) {
+          const isSpread = Boolean(this.stage?.classList.contains("wf-two"));
+          const count = isSpread ? this.totalPages * 2 : this.totalPages;
+          colPages.setText(t("reader.colophonPages", { n: count }));
+        }
       },
     };
 
@@ -238,6 +255,19 @@ export class BookReaderView extends ItemView {
       (linkEl, event) => this.nav.handleInternalLinkClick(linkEl, event),
       (marker) => void this.annotationSession?.openEditFootnoteForMarker(marker)
     );
+    this.appearancePopover = new ReaderAppearancePopover(
+      viewport,
+      () => this.plugin.settings,
+      (key, value) => {
+        this.plugin.settings[key] = value;
+        void this.plugin.saveSettings();
+        this.plugin.syncBookReader();
+      },
+      (refocus) => {
+        this.updateAppearanceBtnState();
+        if (refocus) this.viewport?.focus();
+      }
+    );
     this.annotationSession = new AnnotationSession({
       plugin: this.plugin,
       hostEl: viewport,
@@ -288,6 +318,7 @@ export class BookReaderView extends ItemView {
     this.registerDomEvent(statusHandles.prevBtn, "click", (e) => (e.stopPropagation(), void this.nav.goPrevious()));
     this.registerDomEvent(statusHandles.nextBtn, "click", (e) => (e.stopPropagation(), void this.nav.goNext()));
     this.registerDomEvent(statusHandles.bookmarkBtn, "click", (e) => (e.stopPropagation(), this.toggleBookmark()));
+    this.registerDomEvent(statusHandles.aaBtn, "click", (e) => (e.stopPropagation(), this.toggleAppearancePopover()));
     this.registerDomEvent(statusHandles.tocBtn, "click", (e) => (e.stopPropagation(), this.toggleToc()));
     this.registerDomEvent(statusHandles.layoutToggleBtn, "click", (e) => (e.stopPropagation(), this.togglePageMode()));
     this.attachScrubberEvents(statusHandles);
@@ -355,6 +386,8 @@ export class BookReaderView extends ItemView {
       this.boundDoc = null;
     }
     this.footnotePopover?.close(false);
+    this.appearancePopover?.close(false);
+    this.appearancePopover = null;
     this.searchOverlay?.close(false);
     this.unmountRender();
   }
@@ -419,6 +452,24 @@ export class BookReaderView extends ItemView {
   /** Toggles a bookmark at the current reading position. */
   toggleBookmark(): void {
     this.nav.toggleCurrentBookmark();
+  }
+
+  /** Toggles the inline `Aa` quick typography/layout popover. */
+  toggleAppearancePopover(): void {
+    if (!this.appearancePopover) return;
+    this.footnotePopover?.close(false);
+    this.searchOverlay?.close(false);
+    this.tocRail?.close(false);
+    this.appearancePopover.toggle();
+    this.updateAppearanceBtnState();
+  }
+
+  private updateAppearanceBtnState(): void {
+    const btn = this.statusHandles?.aaBtn;
+    if (!btn || !this.appearancePopover) return;
+    const open = this.appearancePopover.isOpen();
+    btn.classList.toggle("is-active", open);
+    btn.setAttribute("aria-pressed", open ? "true" : "false");
   }
 
   private attachScrubberEvents(handles: NonNullable<typeof this.statusHandles>): void {
@@ -523,6 +574,8 @@ export class BookReaderView extends ItemView {
   toggleToc(): void {
     if (!this.tocRail || !this.source?.getSplit()) return;
     this.footnotePopover?.close(false);
+    this.appearancePopover?.close(false);
+    this.updateAppearanceBtnState();
     this.searchOverlay?.close(false);
     this.tocRail.toggleModal();
   }
@@ -538,6 +591,8 @@ export class BookReaderView extends ItemView {
     if (!this.searchOverlay || !this.source?.getSplit()) return;
     this.tocRail?.close(false);
     this.footnotePopover?.close(false);
+    this.appearancePopover?.close(false);
+    this.updateAppearanceBtnState();
     this.viewport?.classList.add("wf-search-open");
     this.searchOverlay.open();
   }
@@ -553,6 +608,8 @@ export class BookReaderView extends ItemView {
 
   private dismissTurnPopovers(): void {
     this.footnotePopover?.close(false);
+    this.appearancePopover?.close(false);
+    this.updateAppearanceBtnState();
     this.annotationSession?.hideTransient();
     this.annotationSession?.notePopover.close();
   }
@@ -597,9 +654,35 @@ export class BookReaderView extends ItemView {
     );
     if (!ready) return;
 
+    if (index === split.chapters.length - 1) {
+      await this.appendBookColophon(source, split.totalChars);
+    }
+
     this.applyVisualSettings();
     this.paginator.trackBlocks();
     this.paginator.measure(true);
+  }
+
+  private async appendBookColophon(source: BookSource, totalChars: number): Promise<void> {
+    if (!this.content) return;
+    const file = this.currentFile;
+    let words = Math.max(1, Math.round(totalChars / 2));
+    let annotations = 0;
+    if (file) {
+      const raw = await this.app.vault.cachedRead(file);
+      words = countReadableWords(raw);
+      annotations = extractAnnotationsIndex(raw, { filePath: file.path }).length;
+    }
+    renderBookColophon(this.content, {
+      title: source.title,
+      stats: { words, pages: this.totalPages, annotations },
+      hasFile: Boolean(file),
+      onExportDigest: () => {
+        if (file) void exportAnnotationsDigest(this.app, file, this.plugin.settings.digestFolder);
+      },
+      onOpenShelf: () => this.plugin.openReadingShelf(),
+      onExitReader: () => void this.leaveReader(),
+    });
   }
 
   private readonly onMediaReady = (): void => {
@@ -661,6 +744,8 @@ export class BookReaderView extends ItemView {
         label: bm.label,
       }))
     );
+    this.appearancePopover?.syncState();
+    this.updateAppearanceBtnState();
   }
 
   async goHistoryBack(): Promise<void> {

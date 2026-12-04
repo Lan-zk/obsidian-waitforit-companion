@@ -193,3 +193,19 @@ test("createBookmarkEntry, findNearbyBookmark, and computeChapterStepTarget beha
     { kind: "heading", entry: toc[0] }
   );
 });
+
+test("countReadableWords counts English words and CJK characters accurately", async () => {
+  const { countReadableWords } = await loadTsWithObsidianStub("src/reader/overlays.ts");
+  const sample = [
+    "---",
+    "title: Ignore Frontmatter Words",
+    "---",
+    "",
+    "Hello world! 这是中文正文。",
+    "",
+    "```ts",
+    "const ignoredCode = 123;",
+    "```",
+  ].join("\n");
+  assert.equal(countReadableWords(sample), 8); // Hello, world + 6 CJK chars ("这是中文正文" = 6)
+});

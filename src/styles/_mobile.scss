@@ -50,6 +50,12 @@ body.is-mobile .wf-reader-fn-pop.is-sheet {
   bottom: calc(var(--wf-book-status-height) + var(--wf-mobile-nav-clearance, 88px) + 8px);
 }
 
+body.is-mobile .wf-reader-aa-pop,
+body.is-mobile .wf-reader-aa-pop.is-sheet {
+  inset: auto 12px calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px) 12px;
+  width: auto;
+}
+
 body.is-mobile .wf-reader-fn {
   display: inline-block;
   padding: 0.35em 0.35em;
