@@ -402,6 +402,18 @@ export class BookReaderView extends ItemView {
     this.annotationSession?.toggleDrawer();
   }
 
+  getActiveFile(): TFile | null {
+    return this.currentFile;
+  }
+
+  getCurrentSectionTitle(): string | null {
+    return this.nav.resolveCurrentSectionTitle();
+  }
+
+  getSelectedText(): string {
+    return this.containerEl.win.getSelection()?.toString() ?? "";
+  }
+
   /** Syncs annotation toolbar state from plugin settings without re-measuring pages. */
   syncAnnotationSettings(): void {
     this.annotationSession?.syncFromSettings();

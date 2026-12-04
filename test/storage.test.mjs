@@ -39,6 +39,7 @@ const DEFAULT_TEST_SETTINGS = {
   bookPageStyle: "curl",
   enableMarkdownToc: true,
   enableReadingAnnotations: true,
+  digestFolder: "Reading Notes",
 };
 
 test("migrateStorageData losslessly migrates v1 _readingPositions and _layoutRate to v2", async () => {

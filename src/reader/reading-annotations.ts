@@ -33,6 +33,7 @@ import {
   type ReaderToolMode,
 } from "./annotation-ui";
 import { AnnotationDrawer } from "./annotation-drawer";
+import { exportAnnotationsDigest } from "./digest-export";
 import { parseFootnoteMeta, resolveFootnoteFromMeta } from "./footnotes";
 import { stripFrontmatter } from "./markdown-utils";
 import { extractFootnoteRefDescriptor } from "./sidenotes";
@@ -120,6 +121,9 @@ export class AnnotationSession {
       hostEl: opts.hostEl,
       adapter: opts.adapter,
       mutateFile: async (file, updater) => this.mutateFile(file, (raw) => updater(raw) ?? raw),
+      onExportDigest: (file) => {
+        void exportAnnotationsDigest(opts.plugin.app, file, opts.plugin.settings.digestFolder);
+      },
       onStateChange: (open) => {
         this.topBar.setDrawerOpen(open);
       },

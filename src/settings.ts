@@ -35,6 +35,7 @@ export interface WaitforitCompanionSettings {
   annotationToolbarExpanded: boolean;
   annotationBrushColor: HighlightColor;
   annotationAlsoHighlight: boolean;
+  digestFolder: string;
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   annotationToolbarExpanded: false,
   annotationBrushColor: "yellow",
   annotationAlsoHighlight: false,
+  digestFolder: "Reading Notes",
 };
 
 function buildPresetOptions(
@@ -298,6 +300,15 @@ export class WaitforitSettingTab extends PluginSettingTab {
             name: t("settings.enableReadingAnnotations.name"),
             desc: t("settings.enableReadingAnnotations.desc"),
             control: { type: "toggle", key: "enableReadingAnnotations" },
+          },
+          {
+            name: t("settings.digestFolder.name"),
+            desc: t("settings.digestFolder.desc"),
+            control: {
+              type: "text",
+              key: "digestFolder",
+              placeholder: t("settings.digestFolder.placeholder"),
+            },
           },
         ],
       },

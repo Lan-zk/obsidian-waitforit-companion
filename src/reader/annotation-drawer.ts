@@ -96,7 +96,11 @@ export class AnnotationDrawer {
     const headActions = head.createDiv({ cls: "wf-anno-drawer-head-actions" });
     this.exportBtn = headActions.createEl("button", {
       cls: "wf-anno-drawer-icon-btn",
-      attr: { type: "button" },
+      attr: {
+        type: "button",
+        "aria-label": t("anno.exportDigest"),
+        title: t("anno.exportDigest"),
+      },
     });
     setIcon(this.exportBtn, "file-output");
     this.exportBtn.hidden = !opts.onExportDigest;

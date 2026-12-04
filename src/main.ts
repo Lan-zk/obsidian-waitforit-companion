@@ -1,4 +1,4 @@
-import { getLanguage, MarkdownView, Platform, Plugin, TFile, TFolder } from "obsidian";
+import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, TFolder } from "obsidian";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
@@ -7,6 +7,7 @@ import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
+import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
 import {
   DEFAULT_SETTINGS,
   WaitforitSettingTab,
@@ -241,6 +242,62 @@ export default class WaitforitCompanionPlugin extends Plugin {
           return true;
         }
         return false;
+      },
+    });
+
+    this.addCommand({
+      id: "export-annotations-digest",
+      name: t("cmd.exportDigest"),
+      checkCallback: (checking: boolean) => {
+        const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
+        const targetFile =
+          readerView?.getActiveFile() ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null;
+        if (!targetFile) return false;
+        if (!checking) {
+          void exportAnnotationsDigest(this.app, targetFile, this.settings.digestFolder);
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "save-selection-excerpt",
+      name: t("cmd.saveExcerpt"),
+      checkCallback: (checking: boolean) => {
+        const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
+        if (readerView) {
+          const file = readerView.getActiveFile();
+          if (!file) return false;
+          if (!checking) {
+            const text = readerView.getSelectedText().trim();
+            if (!text) {
+              new Notice(t("anno.excerptEmptyNotice"));
+            } else {
+              void saveSelectionAsExcerpt(
+                this.app,
+                file,
+                this.settings.digestFolder,
+                text,
+                readerView.getCurrentSectionTitle()
+              );
+            }
+          }
+          return true;
+        }
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const file = markdownView?.file;
+        if (!file) return false;
+        if (!checking) {
+          const editorSel = markdownView.getMode() === "source" ? markdownView.editor?.getSelection() ?? "" : "";
+          const domSel = markdownView.containerEl.win.getSelection()?.toString() ?? "";
+          const text = (editorSel || domSel).trim();
+          if (!text) {
+            new Notice(t("anno.excerptEmptyNotice"));
+            return true;
+          }
+          void saveSelectionAsExcerpt(this.app, file, this.settings.digestFolder, text, null);
+        }
+        return true;
       },
     });
 

@@ -1167,6 +1167,15 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type=ma
     display: none;
   }
 }
+/* Digest export conflict resolution modal */
+.wf-digest-modal .wf-digest-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  margin-top: 1rem;
+}
+
 /* MAR-03: Live Preview non-active footnote margin projection & editor authoring extensions */
 .wf-lp-fn-aside {
   display: inline-flex;

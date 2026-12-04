@@ -1,0 +1,117 @@
+import { extractAnnotationsIndex, renderAnnotationsDigest } from "./annotations/index";
+import type { AnnotationDigestMeta } from "./annotations/types";
+
+export type DigestConflictMode = "create" | "waitforit-existing" | "foreign-conflict";
+
+export function sanitizeDigestFileStem(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|#^\[\]]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "Untitled";
+}
+
+export function normalizeVaultRelPath(p: string): string {
+  return p
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+export function resolveDigestTargetPath(digestFolder: string, sourceTitle: string): string {
+  const folder = normalizeVaultRelPath(digestFolder.trim());
+  const stem = `${sanitizeDigestFileStem(sourceTitle)} - Digest`;
+  return folder ? `${folder}/${stem}.md` : `${stem}.md`;
+}
+
+export function nextAvailableCopyPath(basePath: string, exists: (candidate: string) => boolean): string {
+  if (!exists(basePath)) return basePath;
+  const dotIdx = basePath.lastIndexOf(".");
+  const stem = dotIdx >= 0 ? basePath.slice(0, dotIdx) : basePath;
+  const ext = dotIdx >= 0 ? basePath.slice(dotIdx) : "";
+  let n = 2;
+  while (exists(`${stem} (${n})${ext}`)) {
+    n++;
+  }
+  return `${stem} (${n})${ext}`;
+}
+
+export function isWaitforitDigestNote(raw: string): boolean {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return false;
+  return /^waitforit_digest\s*:\s*true\b/m.test(match[1]);
+}
+
+export function classifyDigestConflict(existingRaw: string | null): DigestConflictMode {
+  if (existingRaw === null) return "create";
+  return isWaitforitDigestNote(existingRaw) ? "waitforit-existing" : "foreign-conflict";
+}
+
+export function buildAnnotationsDigestDocument(
+  rawSource: string,
+  meta: AnnotationDigestMeta & { filePath?: string }
+): { markdown: string; count: number } {
+  const records = extractAnnotationsIndex(rawSource, { filePath: meta.filePath });
+  const markdown = renderAnnotationsDigest(records, meta);
+  return { markdown, count: records.length };
+}
+
+export function stripLeadingDigestHeader(digestMarkdown: string): string {
+  return digestMarkdown
+    .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n)+/, "")
+    .replace(/^#\s+[^\r\n]*(?:\r?\n)+/, "")
+    .trim();
+}
+
+export function appendDigestDocument(
+  existingRaw: string,
+  newDigestMarkdown: string,
+  appendSubheading: string
+): string {
+  const body = stripLeadingDigestHeader(newDigestMarkdown);
+  const base = existingRaw.trimEnd();
+  if (!body) return `${base}\n`;
+  return `${base}\n\n---\n\n### ${appendSubheading}\n\n${body}\n`;
+}
+
+export function appendSelectionExcerptDocument(
+  existingRaw: string | null,
+  params: {
+    excerpt: string;
+    title: string;
+    sourcePath: string;
+    heading?: string | null;
+    exportedAt?: string;
+    excerptSectionLabel?: string;
+  }
+): string {
+  const cleanExcerpt = params.excerpt.trim();
+  const baseTarget = params.sourcePath.replace(/\.md$/i, "");
+  const linkTarget = params.heading?.trim()
+    ? `[[${baseTarget}#${params.heading.trim()}]]`
+    : `[[${baseTarget}]]`;
+  const block = [
+    ...cleanExcerpt.split(/\r?\n/).map((line) => `> ${line}`),
+    `> — ${linkTarget}`,
+    "",
+  ].join("\n");
+
+  if (!existingRaw) {
+    const exportedAt = params.exportedAt ?? new Date().toISOString();
+    const header = [
+      "---",
+      `source: "${params.sourcePath.replace(/"/g, '\\"')}"`,
+      `exported_at: "${exportedAt}"`,
+      "waitforit_digest: true",
+      "---",
+      "",
+      `# ${params.title}`,
+      "",
+      `## ${params.excerptSectionLabel ?? "Excerpts"}`,
+      "",
+    ].join("\n");
+    return `${header}${block}`;
+  }
+
+  return `${existingRaw.trimEnd()}\n\n${block}`;
+}

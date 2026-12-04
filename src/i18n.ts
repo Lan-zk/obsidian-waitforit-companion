@@ -19,6 +19,8 @@ const EN_MESSAGES = {
   "cmd.toggleMarkdownToc": "Toggle Markdown table of contents",
   "cmd.toggleAnnotationToolbar": "Toggle reading annotation toolbar",
   "cmd.toggleAnnotationsDrawer": "Toggle annotations index drawer",
+  "cmd.exportDigest": "Export annotations digest note",
+  "cmd.saveExcerpt": "Save selection as excerpt",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -73,6 +75,20 @@ const EN_MESSAGES = {
   "anno.filterEmpty": "No annotations match the selected filter.",
   "anno.drawerAddNote": "Add margin note",
   "anno.drawerLine": "Line {n}",
+  "anno.exportDigest": "Export digest note",
+  "anno.digestTitleSuffix": "Reading digest",
+  "anno.digestExcerptsHeading": "Excerpts",
+  "anno.digestEmptyNotice": "No annotations found to export yet.",
+  "anno.digestSavedNotice": "Saved digest to {path}",
+  "anno.excerptSavedNotice": "Saved excerpt to {path}",
+  "anno.excerptEmptyNotice": "Select text first to save an excerpt.",
+  "anno.digestConflictTitle": "Digest note already exists",
+  "anno.digestConflictDesc": "\"{path}\" already exists from a previous Waitforit export; choose how to update it.",
+  "anno.digestForeignTitle": "Existing note detected",
+  "anno.digestForeignDesc": "\"{path}\" is not a Waitforit digest, so overwriting is disabled; save a copy as \"{copyPath}\" instead?",
+  "anno.digestOverwrite": "Overwrite",
+  "anno.digestAppend": "Append section",
+  "anno.digestSaveCopy": "Save copy",
 
   // Reader UI
   "reader.titlePrefix": "Book: {name}",
@@ -187,6 +203,9 @@ const EN_MESSAGES = {
   "settings.enableMarkdownToc.desc": "Show a quiet left-edge heading rail in Markdown notes that expands on hover without crowding prose or right-side marginalia.",
   "settings.enableReadingAnnotations.name": "Enable reading annotations",
   "settings.enableReadingAnnotations.desc": "Enable text selection, floating highlight/underline/footnote toolbar, collapsible brush bar, and right-click menu in book reader and reading view.",
+  "settings.digestFolder.name": "Digest notes folder",
+  "settings.digestFolder.desc": "Target vault folder for exported annotation digests and saved excerpts.",
+  "settings.digestFolder.placeholder": "Reading Notes",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;
@@ -204,6 +223,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.toggleMarkdownToc": "切换 Markdown 笔记目录",
   "cmd.toggleAnnotationToolbar": "展开 / 收起阅读标注工具栏",
   "cmd.toggleAnnotationsDrawer": "打开 / 关闭批注总览抽屉",
+  "cmd.exportDigest": "导出当前文档的批注书摘笔记",
+  "cmd.saveExcerpt": "将当前选中文本保存为书摘",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -258,6 +279,20 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "anno.filterEmpty": "当前筛选条件下暂无匹配批注。",
   "anno.drawerAddNote": "补充批注",
   "anno.drawerLine": "第 {n} 行",
+  "anno.exportDigest": "导出书摘笔记",
+  "anno.digestTitleSuffix": "阅读书摘",
+  "anno.digestExcerptsHeading": "摘录片段",
+  "anno.digestEmptyNotice": "当前文档尚无可供导出的批注。",
+  "anno.digestSavedNotice": "书摘已保存至 {path}",
+  "anno.excerptSavedNotice": "摘录已追加至 {path}",
+  "anno.excerptEmptyNotice": "请先选中需要保存为摘录的文字。",
+  "anno.digestConflictTitle": "书摘笔记已存在",
+  "anno.digestConflictDesc": "目标路径“{path}”已有 Waitforit 导出的书摘，请选择处理方式：",
+  "anno.digestForeignTitle": "检测到已有笔记",
+  "anno.digestForeignDesc": "“{path}”不是由 Waitforit 生成的笔记，已禁止直接覆盖。是否另存为“{copyPath}”？",
+  "anno.digestOverwrite": "覆盖更新",
+  "anno.digestAppend": "追加至末尾",
+  "anno.digestSaveCopy": "另存副本",
 
   // Reader UI
   "reader.titlePrefix": "书籍：{name}",
@@ -372,6 +407,9 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "settings.enableMarkdownToc.desc": "在普通笔记左侧边缘显示极轻章节刻度尺，悬停展开目录卡片并支持跳转，不抢占正文与右侧边注。",
   "settings.enableReadingAnnotations.name": "启用阅读视图快捷标注",
   "settings.enableReadingAnnotations.desc": "在翻书阅读视图与 Obsidian 原生阅读视图中支持划词复制、选区浮条、可折叠顶部画笔栏与右键菜单（高亮、下划线、脚注批注）。",
+  "settings.digestFolder.name": "书摘导出目录",
+  "settings.digestFolder.desc": "导出批注书摘与摘录片段默认保存的仓库目录。",
+  "settings.digestFolder.placeholder": "Reading Notes",
 };
 
 const DICTS: Record<Locale, Record<MessageKey, string>> = {
