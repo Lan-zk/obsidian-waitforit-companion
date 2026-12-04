@@ -8,6 +8,7 @@ import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
+import { findLightboxTarget, PaperLightbox } from "./reader/lightbox";
 import { ReadingShelfModal, resolveFileForShelfEntry } from "./reader/shelf-modal";
 import {
   DEFAULT_SETTINGS,
@@ -47,6 +48,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private scrollFade: ScrollFadeController | null = null;
   private markdownToc: MarkdownTocController | null = null;
   private readingAnnotations: ReadingAnnotationController | null = null;
+  private readingLightbox: PaperLightbox | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly injectedAnnotationActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly actionElements = new Set<HTMLElement>();
@@ -101,6 +103,27 @@ export default class WaitforitCompanionPlugin extends Plugin {
     });
 
     this.sidenotes = new SidenoteManager(this.app);
+    this.readingLightbox = new PaperLightbox();
+    const bindLightboxDoc = (doc: Document) => {
+      this.registerDomEvent(doc, "click", (evt: MouseEvent) => {
+        if (evt.defaultPrevented) return;
+        const target = evt.target instanceof Element ? evt.target : null;
+        if (!target || !target.closest(".markdown-reading-view")) return;
+        const win = doc.defaultView ?? window;
+        const sel = win.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+        const media = findLightboxTarget(target);
+        if (!media) return;
+        evt.stopPropagation();
+        this.readingLightbox?.openTarget(media);
+      });
+    };
+    bindLightboxDoc(document);
+    this.registerEvent(
+      this.app.workspace.on("window-open", (_leafWindow, win) => {
+        if (win?.document) bindLightboxDoc(win.document);
+      })
+    );
     this.registerMarkdownPostProcessor((el, ctx) => {
       if (!this.sidenotes) return;
       void this.sidenotes.process(el, ctx);
@@ -396,6 +419,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.markdownToc = null;
     this.readingAnnotations?.destroy();
     this.readingAnnotations = null;
+    this.readingLightbox?.destroy();
+    this.readingLightbox = null;
     for (const btn of this.actionElements) {
       btn.remove();
     }

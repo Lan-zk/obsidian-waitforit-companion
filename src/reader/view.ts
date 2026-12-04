@@ -33,6 +33,7 @@ import { PageTurnController } from "./page-turn";
 import { ReaderPaginator } from "./paginator";
 import { AnnotationSession } from "./reading-annotations";
 import { clearSearchHighlights } from "./search";
+import { findLightboxTarget, PaperLightbox } from "./lightbox";
 
 export const BOOK_READER_VIEW_TYPE = "waitforit-book-reader";
 const FILE_RELOAD_DEBOUNCE_MS = 300;
@@ -65,6 +66,7 @@ export class BookReaderView extends ItemView {
   private searchOverlay: SearchOverlay | null = null;
   private annotationSession: AnnotationSession | null = null;
   private pageTurn: PageTurnController | null = null;
+  private readonly lightbox = new PaperLightbox();
 
   private page = 0;
   private totalPages = 1;
@@ -115,6 +117,13 @@ export class BookReaderView extends ItemView {
       getFootnotePopover: () => this.footnotePopover,
       getAppearancePopover: () => this.appearancePopover,
       getSearchOverlay: () => this.searchOverlay,
+      getLightbox: () => this.lightbox,
+      tryOpenLightbox: (target: EventTarget | null) => {
+        const media = findLightboxTarget(target);
+        if (!media) return false;
+        this.lightbox.openTarget(media, this.viewport);
+        return true;
+      },
       getAnnotationSession: () => this.annotationSession,
       getPaginator: () => this.paginator,
       getNavigation: () => this.nav,
@@ -388,6 +397,7 @@ export class BookReaderView extends ItemView {
     this.footnotePopover?.close(false);
     this.appearancePopover?.close(false);
     this.appearancePopover = null;
+    this.lightbox.destroy();
     this.searchOverlay?.close(false);
     this.unmountRender();
   }

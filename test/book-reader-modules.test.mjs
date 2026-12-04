@@ -209,3 +209,12 @@ test("countReadableWords counts English words and CJK characters accurately", as
   ].join("\n");
   assert.equal(countReadableWords(sample), 8); // Hello, world + 6 CJK chars ("这是中文正文" = 6)
 });
+
+test("clampLightboxScale and stepLightboxScale bound zoom smoothly", async () => {
+  const { clampLightboxScale, stepLightboxScale } = await loadTsWithObsidianStub("src/reader/lightbox.ts");
+  assert.equal(clampLightboxScale(0.1), 0.5);
+  assert.equal(clampLightboxScale(9), 4);
+  assert.equal(clampLightboxScale(1.25), 1.25);
+  assert.ok(stepLightboxScale(1, -120) > 1);
+  assert.ok(stepLightboxScale(1, 120) < 1);
+});

@@ -64,6 +64,7 @@ export interface ScopeHost {
   getSearchOverlay(): SearchOverlay | null;
   getFootnotePopover(): FootnotePopover | null;
   getAppearancePopover?(): { isOpen(): boolean; close(refocus?: boolean): boolean } | null;
+  getLightbox?(): { isOpen(): boolean; close(restoreFocus?: boolean): boolean } | null;
   getTotalPages(): number;
   openSearch(): void;
   goNext(instant?: boolean): Promise<boolean>;
@@ -110,6 +111,12 @@ export function createReaderScope(
         return false;
       }
       if (key === "Escape") {
+        const lb = host.getLightbox?.();
+        if (lb?.isOpen()) {
+          event.preventDefault();
+          lb.close(true);
+          return false;
+        }
         const aaPop = host.getAppearancePopover?.();
         if (aaPop?.isOpen()) {
           event.preventDefault();
@@ -193,6 +200,8 @@ export interface GestureHost {
   getSearchOverlay(): SearchOverlay | null;
   getAnnotationSession(): AnnotationSession | null;
   getAppearancePopover?(): { isOpen(): boolean; contains(t: EventTarget | null): boolean; close(refocus?: boolean): boolean } | null;
+  getLightbox?(): { isOpen(): boolean } | null;
+  tryOpenLightbox?(target: EventTarget | null): boolean;
   getPage(): number;
   getTotalPages(): number;
   isAtBookStart(): boolean;
@@ -377,6 +386,7 @@ export class ReaderGestureController {
   private onWheel(event: WheelEvent): void {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
+      this.host.getLightbox?.()?.isOpen() ||
       this.host.getTocRail()?.contains(target) ||
       this.host.getFootnotePopover()?.contains(target) ||
       this.host.getSearchOverlay()?.contains(target) ||
@@ -636,9 +646,14 @@ export class ReaderGestureController {
 
     if (
       target?.closest(
-        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop"
+        "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-aa-pop, .wf-reader-search, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer, .wf-lightbox"
       )
     ) {
+      return;
+    }
+
+    if (this.host.tryOpenLightbox?.(target)) {
+      event.stopPropagation();
       return;
     }
 
@@ -925,9 +940,12 @@ export class ReaderGestureController {
       const viewport = this.host.getViewportEl();
       if (
         !annotations?.isPenMode() &&
-        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer") &&
+        !target?.closest("a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer, .wf-reader-aa-pop") &&
         viewport
       ) {
+        if (this.host.tryOpenLightbox?.(target)) {
+          return;
+        }
         const rect = viewport.getBoundingClientRect();
         const x = touch.clientX - rect.left;
         if (x < rect.width / 3) void this.host.goPrevious();

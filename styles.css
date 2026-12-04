@@ -1574,6 +1574,123 @@ button.wf-reader-aa-btn.wf-reader-aa-toggle {
   min-width: 44px;
 }
 
+/* T-16 Paper & Ink Lightbox for images and Mermaid diagrams */
+.wf-reader-content :is(img:not(.emoji), .mermaid svg),
+:where(.markdown-reading-view) :is(img:not(.emoji), .mermaid svg) {
+  cursor: zoom-in;
+}
+
+.wf-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background-color: rgb(var(--wf-veil-rgb, 250 249 246)/0.94);
+  backdrop-filter: blur(4px);
+  color: var(--wf-ink, var(--text-normal));
+  outline: none;
+  user-select: none;
+}
+
+body.e-ink .wf-lightbox {
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+  backdrop-filter: none;
+}
+
+.wf-lightbox-toolbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 1rem 0.5rem;
+  border-bottom: 1px solid var(--wf-hairline, var(--background-modifier-border));
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+}
+
+button.wf-lightbox-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 0.55rem;
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--wf-hairline, var(--background-modifier-border));
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+button.wf-lightbox-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+button.wf-lightbox-btn:hover {
+  color: var(--text-normal);
+  border-color: var(--wf-ink, var(--text-normal));
+  box-shadow: none;
+}
+
+.wf-lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  overflow: hidden;
+}
+
+.wf-lightbox-media {
+  max-width: 92vw;
+  max-height: 82vh;
+  transform: translate3d(var(--wf-lb-x, 0), var(--wf-lb-y, 0), 0) scale(var(--wf-lb-scale, 1));
+  transform-origin: center center;
+  transition: transform 140ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  cursor: grab;
+  touch-action: none;
+  box-shadow: var(--wf-menu-shadow, 0 12px 32px rgba(25, 24, 22, 0.14));
+  border: 1px solid var(--wf-hairline, var(--background-modifier-border));
+  background-color: var(--wf-paper, var(--background-primary, #faf9f6));
+}
+
+.wf-lightbox-media.is-mermaid {
+  padding: 1rem;
+  overflow: auto;
+}
+
+.wf-lightbox-media.is-mermaid svg {
+  max-width: 86vw;
+  max-height: 76vh;
+  width: auto;
+  height: auto;
+  display: block;
+}
+
+.wf-lightbox-media.is-dragging {
+  transition: none;
+  cursor: grabbing;
+}
+
+body.e-ink .wf-lightbox-media {
+  box-shadow: none;
+  border-color: var(--wf-ink, var(--text-normal));
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-lightbox-media {
+    transition: none;
+  }
+}
 /* MAR-03: Live Preview non-active footnote margin projection & editor authoring extensions */
 .wf-lp-fn-aside {
   display: inline-flex;

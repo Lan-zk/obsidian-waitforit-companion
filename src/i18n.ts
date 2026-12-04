@@ -161,6 +161,13 @@ const EN_MESSAGES = {
   "shelf.daysAgo": "{n}d ago",
   "shelf.noRecentNotice": "No recent book reading history yet.",
 
+  // Lightbox
+  "lightbox.title": "Media viewer",
+  "lightbox.zoomIn": "Zoom in",
+  "lightbox.zoomOut": "Zoom out",
+  "lightbox.reset": "Reset zoom",
+  "lightbox.close": "Close media viewer",
+
   // Font presets & diagnostics
   "font.latin.default": "Theme default (ET Book)",
   "font.latin.etBook": "ET Book",
@@ -409,6 +416,13 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "shelf.hoursAgo": "{n} 小时前",
   "shelf.daysAgo": "{n} 天前",
   "shelf.noRecentNotice": "尚无最近翻书阅读记录。",
+
+  // Lightbox
+  "lightbox.title": "图文纸墨查看器",
+  "lightbox.zoomIn": "放大",
+  "lightbox.zoomOut": "缩小",
+  "lightbox.reset": "重置缩放",
+  "lightbox.close": "关闭查看器",
 
   // Font presets & diagnostics
   "font.latin.default": "跟随主题默认（ET Book）",
