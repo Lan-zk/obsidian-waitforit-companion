@@ -1,7 +1,6 @@
-import { getLanguage, MarkdownView, Platform, Plugin, TFile } from "obsidian";
+import { getLanguage, MarkdownView, Platform, Plugin, TFile, TFolder } from "obsidian";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
-import type { TextAnchor } from "./reader/anchors";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
 import { MarkdownTocController } from "./reader/markdown-toc";
 import { ReadingAnnotationController } from "./reader/reading-annotations";
@@ -13,16 +12,30 @@ import {
   WaitforitSettingTab,
   type WaitforitCompanionSettings,
 } from "./settings";
+import {
+  addBookBookmarkEntry,
+  deleteBookPaths,
+  garbageCollectBooks,
+  listRecentBookRecords,
+  MAX_BOOK_RECORDS,
+  migrateStorageData,
+  normalizeSettings,
+  removeBookBookmarkEntry,
+  renameBookPaths,
+  toBookId,
+  upsertBookRecordPosition,
+  type BookId,
+  type BookIdKind,
+  type BookmarkEntry,
+  type BookRecord,
+  type BookStats,
+  type PersistedPluginDataV2,
+  type SavedReadingPosition,
+} from "./storage";
 import { applyTypographyToBody, clearTypographyFromBody } from "./typography";
 
-export interface SavedReadingPosition {
-  chapterIndex: number;
-  ratio: number;
-  anchor?: TextAnchor;
-  updatedAt: number;
-}
+export type { BookmarkEntry, BookId, BookIdKind, BookRecord, BookStats, SavedReadingPosition };
 
-const MAX_SAVED_POSITIONS = 200;
 const POSITION_SAVE_DEBOUNCE_MS = 1000;
 
 export default class WaitforitCompanionPlugin extends Plugin {
@@ -37,7 +50,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private readonly actionElements = new Set<HTMLElement>();
   private layoutRate = 0;
   private persistedLayoutRate = 0;
-  private readingPositions: Record<string, SavedReadingPosition> = {};
+  private bookRecords: Record<string, BookRecord> = {};
   private positionSaveTimer: number | null = null;
 
   async onload(): Promise<void> {
@@ -95,18 +108,21 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
-        if (file instanceof TFile) {
-          this.renameReadingPosition(oldPath, file.path);
+        if (file instanceof TFile || file instanceof TFolder) {
+          this.renameReadingPosition(oldPath, file.path, file instanceof TFolder);
         }
       })
     );
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
-        if (file instanceof TFile) {
-          this.deleteReadingPosition(file.path);
+        if (file instanceof TFile || file instanceof TFolder) {
+          this.deleteReadingPosition(file.path, file instanceof TFolder);
         }
       })
     );
+    this.app.workspace.onLayoutReady(() => {
+      this.runBookRecordsGc();
+    });
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
         if (file instanceof TFile) {
@@ -395,22 +411,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
     }
   }
 
-  getReadingPosition(filePath: string): SavedReadingPosition | null {
-    return this.readingPositions[filePath] ?? null;
-  }
-
-  saveReadingPosition(filePath: string, pos: SavedReadingPosition, flushNow = false): void {
-    this.readingPositions[filePath] = pos;
-    const keys = Object.keys(this.readingPositions);
-    if (keys.length > MAX_SAVED_POSITIONS) {
-      keys
-        .sort((a, b) => (this.readingPositions[a]?.updatedAt ?? 0) - (this.readingPositions[b]?.updatedAt ?? 0))
-        .slice(0, keys.length - MAX_SAVED_POSITIONS)
-        .forEach((stale) => {
-          delete this.readingPositions[stale];
-        });
-    }
-
+  private schedulePersistedSave(flushNow = false): void {
     if (flushNow) {
       if (this.positionSaveTimer !== null) {
         window.clearTimeout(this.positionSaveTimer);
@@ -427,18 +428,92 @@ export default class WaitforitCompanionPlugin extends Plugin {
     }, POSITION_SAVE_DEBOUNCE_MS);
   }
 
-  renameReadingPosition(oldPath: string, newPath: string): void {
-    const existing = this.readingPositions[oldPath];
-    if (!existing) return;
-    delete this.readingPositions[oldPath];
-    this.readingPositions[newPath] = existing;
-    void this.saveSettings();
+  getBookRecord(target: string): BookRecord | null {
+    return this.bookRecords[toBookId(target)] ?? null;
   }
 
-  deleteReadingPosition(filePath: string): void {
-    if (!this.readingPositions[filePath]) return;
-    delete this.readingPositions[filePath];
-    void this.saveSettings();
+  getRecentBooks(): BookRecord[] {
+    return listRecentBookRecords(this.bookRecords);
+  }
+
+  getReadingPosition(target: string): SavedReadingPosition | null {
+    return this.getBookRecord(target)?.position ?? null;
+  }
+
+  saveReadingPosition(
+    target: string,
+    pos: SavedReadingPosition,
+    flushNow = false,
+    meta?: { title?: string; stats?: BookStats; kind?: BookIdKind }
+  ): void {
+    this.bookRecords = upsertBookRecordPosition(this.bookRecords, target, pos, {
+      ...meta,
+      maxEntries: MAX_BOOK_RECORDS,
+    });
+    this.schedulePersistedSave(flushNow);
+  }
+
+  saveBookBookmarks(
+    target: string,
+    bookmark: BookmarkEntry,
+    meta?: { title?: string; kind?: BookIdKind },
+    flushNow = false
+  ): void {
+    this.bookRecords = addBookBookmarkEntry(this.bookRecords, target, bookmark, {
+      ...meta,
+      maxEntries: MAX_BOOK_RECORDS,
+    });
+    this.schedulePersistedSave(flushNow);
+  }
+
+  deleteBookBookmark(target: string, bookmarkId: string, flushNow = false): void {
+    const res = removeBookBookmarkEntry(this.bookRecords, target, bookmarkId);
+    if (!res.removed) return;
+    this.bookRecords = res.books;
+    this.schedulePersistedSave(flushNow);
+  }
+
+  updateBookStats(target: string, stats: BookStats, meta?: { title?: string; kind?: BookIdKind }): void {
+    const bookId = toBookId(target, meta?.kind ?? "file");
+    const existing = this.bookRecords[bookId];
+    this.bookRecords = {
+      ...this.bookRecords,
+      [bookId]: {
+        bookId,
+        ...(meta?.title ? { title: meta.title } : existing?.title ? { title: existing.title } : {}),
+        position: existing?.position ?? null,
+        bookmarks: existing?.bookmarks ?? [],
+        lastReadAt: existing?.lastReadAt ?? Date.now(),
+        stats: { ...(existing?.stats ?? {}), ...stats },
+      },
+    };
+    this.schedulePersistedSave(false);
+  }
+
+  renameReadingPosition(oldPath: string, newPath: string, isFolder = false): void {
+    const res = renameBookPaths(this.bookRecords, oldPath, newPath, isFolder);
+    if (!res.changed) return;
+    this.bookRecords = res.books;
+    this.schedulePersistedSave(false);
+  }
+
+  deleteReadingPosition(filePath: string, isFolder = false): void {
+    const res = deleteBookPaths(this.bookRecords, filePath, isFolder);
+    if (!res.changed) return;
+    this.bookRecords = res.books;
+    this.schedulePersistedSave(false);
+  }
+
+  private runBookRecordsGc(): void {
+    if (this.app.vault.getFiles().length === 0) return;
+    const res = garbageCollectBooks(
+      this.bookRecords,
+      (targetPath) => this.app.vault.getAbstractFileByPath(targetPath) !== null
+    );
+    if (res.removed > 0) {
+      this.bookRecords = res.books;
+      this.schedulePersistedSave(false);
+    }
   }
 
   /** Opens the note in the book reader, respecting pinned tabs. */
@@ -505,35 +580,26 @@ export default class WaitforitCompanionPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    const raw = (await this.loadData()) as
-      | (Partial<WaitforitCompanionSettings> & {
-          _layoutRate?: number;
-          _readingPositions?: Record<string, SavedReadingPosition>;
-        })
-      | null;
-    if (typeof raw?._layoutRate === "number" && Number.isFinite(raw._layoutRate) && raw._layoutRate > 0) {
-      this.layoutRate = raw._layoutRate;
-      this.persistedLayoutRate = raw._layoutRate;
+    const raw = await this.loadData();
+    const { data, migrated } = migrateStorageData(raw, DEFAULT_SETTINGS);
+    this.settings = normalizeSettings(data.settings as unknown as Record<string, unknown>, DEFAULT_SETTINGS);
+    if (typeof data.layoutRate === "number" && data.layoutRate > 0) {
+      this.layoutRate = data.layoutRate;
+      this.persistedLayoutRate = data.layoutRate;
     }
-    if (raw?._readingPositions && typeof raw._readingPositions === "object") {
-      this.readingPositions = { ...raw._readingPositions };
-    }
-    const { _layoutRate: _r, _readingPositions: _p, ...rest } = raw ?? {};
-    this.settings = { ...DEFAULT_SETTINGS, ...rest };
-    const rawPageStyle = (rest as { bookPageStyle?: string }).bookPageStyle;
-    if (rawPageStyle !== "curl" && rawPageStyle !== "cover") {
-      this.settings.bookPageStyle =
-        rawPageStyle === "slide" || rawPageStyle === "dissolve" ? "cover" : "curl";
+    this.bookRecords = data.books;
+    if (migrated) {
+      await this.saveSettings();
     }
   }
 
   async saveSettings(): Promise<void> {
-    await this.saveData({
-      ...this.settings,
-      ...(this.layoutRate > 0 ? { _layoutRate: this.layoutRate } : {}),
-      ...(Object.keys(this.readingPositions).length > 0
-        ? { _readingPositions: this.readingPositions }
-        : {}),
-    });
+    const payload: PersistedPluginDataV2 = {
+      schemaVersion: 2,
+      settings: this.settings,
+      ...(this.layoutRate > 0 ? { layoutRate: this.layoutRate } : {}),
+      books: this.bookRecords,
+    };
+    await this.saveData(payload);
   }
 }

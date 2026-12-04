@@ -373,10 +373,9 @@ export class BookReaderView extends ItemView {
     const split = await source.load(adaptiveChapterTargets(this.plugin.getLayoutRate(), Platform.isMobile));
     this.nav.clearTocPreviews();
 
-    const savedKey = source.primaryFile?.path ?? source.id;
     const saved =
       opts.chapterIndex === undefined && opts.pageRatio === undefined && opts.anchor === undefined && !opts.targetHeading
-        ? this.plugin.getReadingPosition(savedKey)
+        ? this.plugin.getReadingPosition(source.id)
         : null;
 
     const targetChapter = this.nav.planInitialChapter(split, saved, opts);

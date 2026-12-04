@@ -310,22 +310,35 @@ export class ReaderNavigation {
 
   persistCurrentReadingPosition(flushNow = false): void {
     const source = this.host.getSource();
-    const file = source?.primaryFile ?? source?.resolveFile(this.host.getChapterIndex()) ?? null;
-    if (!file || !this.host.isMeasured()) return;
+    if (!source || !this.host.isMeasured()) return;
     if (this.hasPendingTargets()) return;
 
     const totalPages = this.host.getTotalPages();
     const anchor = this.readingAnchor ?? this.captureAnchor();
     const ratio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+    const split = this.host.getSplit();
+    const chIdx = this.host.getChapterIndex();
+    const globalRatio =
+      split && split.chapters.length > 0
+        ? (chIdx + ratio) / split.chapters.length
+        : ratio;
     this.host.plugin.saveReadingPosition(
-      file.path,
+      source.id,
       {
-        chapterIndex: this.host.getChapterIndex(),
+        chapterIndex: chIdx,
         ratio,
         anchor: anchor ?? undefined,
         updatedAt: Date.now(),
       },
-      flushNow
+      flushNow,
+      {
+        title: source.title,
+        stats: {
+          lastProgressRatio: Math.max(0, Math.min(1, globalRatio)),
+          totalPages,
+          totalChars: split?.totalChars,
+        },
+      }
     );
   }
 
