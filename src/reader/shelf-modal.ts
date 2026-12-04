@@ -1,4 +1,4 @@
-import { Modal, setIcon, TFile, type App } from "obsidian";
+import { Modal, setIcon, type App } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import { buildShelfEntries, filterShelfEntries, type ShelfEntry } from "./shelf-core";
@@ -111,9 +111,4 @@ export class ReadingShelfModal extends Modal {
     this.contentEl.empty();
     this.listEl = null;
   }
-}
-
-export function resolveFileForShelfEntry(app: App, entry: ShelfEntry): TFile | null {
-  const found = app.vault.getAbstractFileByPath(entry.path);
-  return found instanceof TFile ? found : null;
 }

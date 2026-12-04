@@ -28,6 +28,7 @@ const EN_MESSAGES = {
   "cmd.insertMarginCallout": "Insert margin callout",
   "cmd.toggleTypewriter": "Toggle typewriter scrolling",
   "cmd.toggleParagraphFocus": "Toggle paragraph focus",
+  "cmd.openAsVirtualBook": "Open current note as a virtual book (MOC)",
 
   // Actions & menus
   "action.readAsBook": "Read as a book",
@@ -39,6 +40,8 @@ const EN_MESSAGES = {
   "action.annotationToolbar": "Reading annotation tools",
   "action.annotationsDrawer": "Annotations index",
   "action.readerAppearance": "Typography & layout",
+  "action.readAsVirtualBook": "Read linked notes as a virtual book",
+  "action.readFolderAsBook": "Read folder as a book",
 
   // Annotations
   "anno.toolsToggle": "Annotate",
@@ -164,6 +167,7 @@ const EN_MESSAGES = {
   "shelf.hoursAgo": "{n}h ago",
   "shelf.daysAgo": "{n}d ago",
   "shelf.noRecentNotice": "No recent book reading history yet.",
+  "book.emptyVirtualNotice": "No linked notes or folder notes found for this virtual book.",
 
   // Lightbox
   "lightbox.title": "Media viewer",
@@ -300,6 +304,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "cmd.insertMarginCallout": "在光标处插入边注块 [!margin]",
   "cmd.toggleTypewriter": "切换打字机居中滚动",
   "cmd.toggleParagraphFocus": "切换段落柔光聚焦",
+  "cmd.openAsVirtualBook": "将当前笔记作为虚拟合编书籍打开（MOC）",
 
   // Actions & menus
   "action.readAsBook": "以书籍方式阅读",
@@ -311,6 +316,8 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "action.annotationToolbar": "阅读标注工具栏",
   "action.annotationsDrawer": "批注总览",
   "action.readerAppearance": "排版与外观",
+  "action.readAsVirtualBook": "将双链笔记合编为虚拟书籍阅读",
+  "action.readFolderAsBook": "将文件夹合编为书籍阅读",
 
   // Annotations
   "anno.toolsToggle": "标注",
@@ -436,6 +443,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "shelf.hoursAgo": "{n} 小时前",
   "shelf.daysAgo": "{n} 天前",
   "shelf.noRecentNotice": "尚无最近翻书阅读记录。",
+  "book.emptyVirtualNotice": "未找到可用于合编的双链笔记或文件夹笔记。",
 
   // Lightbox
   "lightbox.title": "图文纸墨查看器",

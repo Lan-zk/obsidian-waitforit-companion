@@ -240,7 +240,7 @@ export function groupAnnotationsByHeading(
   const groups = new Map<string, { heading: string; line: number | null; items: AnnotationRecord[] }>();
   for (const rec of records) {
     const title = rec.heading?.trim() || untitledLabel;
-    const key = `${rec.headingLine ?? -1}:${title}`;
+    const key = `${rec.filePath ?? ""}:${rec.headingLine ?? -1}:${title}`;
     const existing = groups.get(key);
     if (existing) {
       existing.items.push(rec);
@@ -288,19 +288,27 @@ export function renderAnnotationsDigest(
     return lines.join("\n");
   }
 
-  const groups = new Map<string, AnnotationRecord[]>();
+  const multiFile = new Set(records.map((rec) => rec.filePath ?? "")).size > 1;
+  const groups = new Map<string, { title: string; items: AnnotationRecord[] }>();
   for (const rec of records) {
-    const key = rec.heading?.trim() || "";
-    const list = groups.get(key) ?? [];
-    list.push(rec);
-    groups.set(key, list);
+    const heading = rec.heading?.trim() || "";
+    const key = `${rec.filePath ?? ""} ${heading}`;
+    const sectionTitle = heading || untitled;
+    const title = multiFile
+      ? `${(rec.filePath ?? "").split("/").pop()?.replace(/\.md$/i, "") ?? ""} · ${sectionTitle}`
+      : sectionTitle;
+    const group = groups.get(key) ?? { title, items: [] };
+    group.items.push(rec);
+    groups.set(key, group);
   }
 
-  const baseTarget = meta.sourceLink.replace(/^\[\[|\]\]$/g, "").split("|")[0];
-  for (const [heading, items] of groups.entries()) {
-    const sectionTitle = heading || untitled;
-    const linkTarget = heading ? `[[${baseTarget}#${heading}]]` : `[[${baseTarget}]]`;
-    lines.push(`## ${sectionTitle}`, "");
+  const linkBase = (rec: AnnotationRecord): string =>
+    multiFile && rec.filePath
+      ? rec.filePath.replace(/\.md$/i, "")
+      : meta.sourceLink.replace(/^\[\[|\]\]$/g, "").split("|")[0];
+
+  for (const { title, items } of groups.values()) {
+    lines.push(`## ${title}`, "");
 
     for (const rec of items) {
       const badges: string[] = [];
@@ -316,6 +324,8 @@ export function renderAnnotationsDigest(
       }
 
       const tagSuffix = badges.length > 0 ? ` *(${badges.join(" · ")})*` : "";
+      const baseTarget = linkBase(rec);
+      const linkTarget = rec.heading?.trim() ? `[[${baseTarget}#${rec.heading.trim()}]]` : `[[${baseTarget}]]`;
       if (rec.quote) {
         lines.push(`> ${rec.quote.replace(/\n+/g, "\n> ")}`);
         lines.push(`> — ${linkTarget}${tagSuffix}`);

@@ -4,11 +4,13 @@ import {
   appendDigestDocument,
   appendSelectionExcerptDocument,
   buildAnnotationsDigestDocument,
+  buildBookDigestDocument,
   classifyDigestConflict,
   nextAvailableCopyPath,
   resolveDigestTargetPath,
   type DigestConflictMode,
 } from "./digest-core";
+import type { AnnotationDigestMeta } from "./annotations";
 
 type ConflictResolution = "overwrite" | "append" | "copy" | "cancel";
 
@@ -116,18 +118,10 @@ function promptConflictResolution(
   });
 }
 
-/** Exports all highlights, underlines, and `[^r-N]` notes in `file` as a standard Markdown digest note. */
-export async function exportAnnotationsDigest(
-  app: App,
-  file: TFile,
-  digestFolder: string
-): Promise<TFile | null> {
-  const rawSource = await app.vault.cachedRead(file);
-  const digestTitle = `${file.basename} — ${t("anno.digestTitleSuffix")}`;
-  const { markdown, count } = buildAnnotationsDigestDocument(rawSource, {
-    title: digestTitle,
-    sourceLink: file.path.replace(/\.md$/i, ""),
-    filePath: file.path,
+function digestMeta(title: string, sourceLink: string): AnnotationDigestMeta {
+  return {
+    title,
+    sourceLink,
     colorNames: {
       plain: t("anno.color.plain"),
       red: t("anno.color.red"),
@@ -140,14 +134,17 @@ export async function exportAnnotationsDigest(
     noteLabel: t("anno.modeNote"),
     underlineLabel: t("anno.modeUnderline"),
     untitledSection: t("reader.tocUntitled"),
-  });
+  };
+}
 
-  if (count === 0) {
-    new Notice(t("anno.digestEmptyNotice"));
-    return null;
-  }
-
-  const targetPath = normalizePath(resolveDigestTargetPath(digestFolder, file.basename));
+/** Writes `markdown` as `<digestFolder>/<stem> - Digest.md`, never silently overwriting foreign notes. */
+async function persistDigest(
+  app: App,
+  stem: string,
+  markdown: string,
+  digestFolder: string
+): Promise<TFile | null> {
+  const targetPath = normalizePath(resolveDigestTargetPath(digestFolder, stem));
   const existing = app.vault.getAbstractFileByPath(targetPath);
 
   if (!(existing instanceof TFile)) {
@@ -190,6 +187,48 @@ export async function exportAnnotationsDigest(
   const created = await app.vault.create(copyPath, markdown);
   new Notice(t("anno.digestSavedNotice", { path: created.path }));
   return created;
+}
+
+/** Exports all highlights, underlines, and `[^r-N]` notes in `file` as a standard Markdown digest note. */
+export async function exportAnnotationsDigest(
+  app: App,
+  file: TFile,
+  digestFolder: string
+): Promise<TFile | null> {
+  const rawSource = await app.vault.cachedRead(file);
+  const digestTitle = `${file.basename} — ${t("anno.digestTitleSuffix")}`;
+  const { markdown, count } = buildAnnotationsDigestDocument(
+    rawSource,
+    { ...digestMeta(digestTitle, file.path.replace(/\.md$/i, "")), filePath: file.path }
+  );
+
+  if (count === 0) {
+    new Notice(t("anno.digestEmptyNotice"));
+    return null;
+  }
+
+  return persistDigest(app, file.basename, markdown, digestFolder);
+}
+
+/** Exports every note of a virtual book as one combined Markdown digest note. */
+export async function exportBookDigest(
+  app: App,
+  book: { title: string; files: readonly TFile[] },
+  digestFolder: string
+): Promise<TFile | null> {
+  const sources: Array<{ path: string; raw: string }> = [];
+  for (const file of book.files) {
+    sources.push({ path: file.path, raw: await app.vault.cachedRead(file) });
+  }
+  const digestTitle = `${book.title} — ${t("anno.digestTitleSuffix")}`;
+  const { markdown, count } = buildBookDigestDocument(sources, digestMeta(digestTitle, book.title));
+
+  if (count === 0) {
+    new Notice(t("anno.digestEmptyNotice"));
+    return null;
+  }
+
+  return persistDigest(app, book.title, markdown, digestFolder);
 }
 
 /** Saves an arbitrary selected passage as a cited blockquote excerpt into the source book's digest note. */

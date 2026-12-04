@@ -1,6 +1,7 @@
 import {
   Component,
   ItemView,
+  Notice,
   Platform,
   TFile,
   type ViewStateResult,
@@ -28,7 +29,7 @@ import {
   renderBookColophon,
 } from "./overlays";
 import { extractAnnotationsIndex } from "./annotations";
-import { exportAnnotationsDigest } from "./digest-export";
+import { exportAnnotationsDigest, exportBookDigest } from "./digest-export";
 import { PageTurnController } from "./page-turn";
 import { ReaderPaginator } from "./paginator";
 import { AnnotationSession } from "./reading-annotations";
@@ -40,6 +41,7 @@ const FILE_RELOAD_DEBOUNCE_MS = 300;
 
 interface ReaderViewState {
   file?: string | null;
+  bookId?: string | null;
   chapterIndex?: number;
   pageRatio?: number;
   anchor?: TextAnchor | null;
@@ -196,6 +198,7 @@ export class BookReaderView extends ItemView {
     const anchor = this.nav.getActiveAnchor();
     return {
       file: this.source?.primaryFile?.path ?? null,
+      bookId: this.source?.id ?? null,
       chapterIndex: this.chapterIndex,
       pageRatio,
       ...(anchor ? { anchor } : {}),
@@ -204,15 +207,17 @@ export class BookReaderView extends ItemView {
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
     const parsed = (state ?? {}) as ReaderViewState;
-    if (typeof parsed.file === "string") {
+    const opts = {
+      chapterIndex: typeof parsed.chapterIndex === "number" ? parsed.chapterIndex : undefined,
+      pageRatio: typeof parsed.pageRatio === "number" ? parsed.pageRatio : undefined,
+      anchor: parsed.anchor ?? undefined,
+    };
+    const source = typeof parsed.bookId === "string" ? this.plugin.createBookSource(parsed.bookId) : null;
+    if (source) {
+      await this.openBookSource(source, opts);
+    } else if (typeof parsed.file === "string") {
       const tFile = this.app.vault.getFileByPath(parsed.file);
-      if (tFile) {
-        await this.openFile(tFile, {
-          chapterIndex: typeof parsed.chapterIndex === "number" ? parsed.chapterIndex : 0,
-          pageRatio: typeof parsed.pageRatio === "number" ? parsed.pageRatio : null,
-          anchor: parsed.anchor ?? null,
-        });
-      }
+      if (tFile) await this.openFile(tFile, opts);
     }
     await super.setState(state, result);
   }
@@ -304,6 +309,8 @@ export class BookReaderView extends ItemView {
         focus: () => this.viewport?.focus(),
         onToolbarStateChange: (active, enabled) => this.syncAnnotationActionState(active, enabled),
       },
+      getFiles: () => this.source?.getFiles() ?? [],
+      exportDigest: () => this.exportDigest(),
     });
     this.syncAnnotationActionState(this.annotationSession.isToolbarActive(), this.annotationSession.isEnabled());
 
@@ -340,20 +347,26 @@ export class BookReaderView extends ItemView {
     this.registerEvent(this.app.workspace.on("css-change", () => (this.nav.retainLayoutAnchor(), this.paginator.invalidateLayoutKey(), this.paginator.requestMeasure())));
     this.registerEvent(this.app.vault.on("modify", (f) => this.source?.matchesFile(f) && this.scheduleLiveReload()));
     this.registerEvent(this.app.vault.on("rename", (f, oldPath) => {
-      if (f instanceof TFile && this.source?.matchesFile(f)) {
-        if (oldPath) this.plugin.renameReadingPosition(oldPath, f.path);
-        const titleEl = this.content?.querySelector<HTMLElement>(".wf-reader-doc-title");
-        if (titleEl) titleEl.setText(f.basename);
-        (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
-        this.updateStatus();
-        this.app.workspace.requestSaveLayout();
+      if (!(f instanceof TFile) || !this.source?.matchesFile(f)) return;
+      if (!this.source.isRootFile(f)) {
+        this.scheduleLiveReload();
+        return;
       }
+      if (oldPath) this.plugin.renameReadingPosition(oldPath, f.path);
+      const titleEl = this.content?.querySelector<HTMLElement>(".wf-reader-doc-title");
+      if (titleEl) titleEl.setText(f.basename);
+      (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+      this.updateStatus();
+      this.app.workspace.requestSaveLayout();
     }));
     this.registerEvent(this.app.vault.on("delete", (f) => {
-      if (this.source?.matchesFile(f) && f === this.source.primaryFile) {
-        this.source = null;
-        this.leaf.detach();
+      if (!this.source?.matchesFile(f)) return;
+      if (!this.source.isRootFile(f)) {
+        this.scheduleLiveReload();
+        return;
       }
+      this.source = null;
+      this.leaf.detach();
     }));
 
     this.bindWindow(this.containerEl.win);
@@ -429,6 +442,11 @@ export class BookReaderView extends ItemView {
     this.source = source;
     (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
     const split = await source.load(adaptiveChapterTargets(this.plugin.getLayoutRate(), Platform.isMobile));
+    if (split.chapters.length === 0) {
+      new Notice(t("book.emptyVirtualNotice"));
+      this.leaf.detach();
+      return;
+    }
     this.nav.clearTocPreviews();
 
     const saved =
@@ -675,24 +693,37 @@ export class BookReaderView extends ItemView {
 
   private async appendBookColophon(source: BookSource, totalChars: number): Promise<void> {
     if (!this.content) return;
-    const file = this.currentFile;
+    const files = source.getFiles();
     let words = Math.max(1, Math.round(totalChars / 2));
     let annotations = 0;
-    if (file) {
-      const raw = await this.app.vault.cachedRead(file);
-      words = countReadableWords(raw);
-      annotations = extractAnnotationsIndex(raw, { filePath: file.path }).length;
+    if (files.length > 0) {
+      words = 0;
+      for (const file of files) {
+        const raw = await this.app.vault.cachedRead(file);
+        words += countReadableWords(raw);
+        annotations += extractAnnotationsIndex(raw, { filePath: file.path }).length;
+      }
     }
     renderBookColophon(this.content, {
       title: source.title,
       stats: { words, pages: this.totalPages, annotations },
-      hasFile: Boolean(file),
-      onExportDigest: () => {
-        if (file) void exportAnnotationsDigest(this.app, file, this.plugin.settings.digestFolder);
-      },
+      hasFile: files.length > 0,
+      onExportDigest: () => this.exportDigest(),
       onOpenShelf: () => this.plugin.openReadingShelf(),
       onExitReader: () => void this.leaveReader(),
     });
+  }
+
+  /** Exports the whole open book (single note or virtual book) as a Markdown digest note. */
+  exportDigest(): void {
+    const source = this.source;
+    if (!source) return;
+    const files = source.getFiles();
+    if (files.length === 1) {
+      void exportAnnotationsDigest(this.app, files[0], this.plugin.settings.digestFolder);
+    } else if (files.length > 1) {
+      void exportBookDigest(this.app, { title: source.title, files }, this.plugin.settings.digestFolder);
+    }
   }
 
   private readonly onMediaReady = (): void => {

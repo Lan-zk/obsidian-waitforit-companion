@@ -56,6 +56,18 @@ export function buildAnnotationsDigestDocument(
   return { markdown, count: records.length };
 }
 
+/** Builds one digest note covering every note of a virtual book, in reading order. */
+export function buildBookDigestDocument(
+  sources: ReadonlyArray<{ path: string; raw: string }>,
+  meta: AnnotationDigestMeta
+): { markdown: string; count: number } {
+  const records = sources.flatMap((source) =>
+    extractAnnotationsIndex(source.raw, { filePath: source.path })
+  );
+  const markdown = renderAnnotationsDigest(records, meta);
+  return { markdown, count: records.length };
+}
+
 export function stripLeadingDigestHeader(digestMarkdown: string): string {
   return digestMarkdown
     .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n)+/, "")

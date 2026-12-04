@@ -14,9 +14,10 @@ import { ReadingAnnotationController } from "./reader/reading-annotations";
 import { ScrollFadeController } from "./reader/scroll-fade";
 import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
+import { SingleFileBookSource, VirtualBookSource, type BookSource } from "./reader/book-source";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
 import { findLightboxTarget, PaperLightbox } from "./reader/lightbox";
-import { ReadingShelfModal, resolveFileForShelfEntry } from "./reader/shelf-modal";
+import { ReadingShelfModal } from "./reader/shelf-modal";
 import {
   DEFAULT_SETTINGS,
   WaitforitSettingTab,
@@ -30,6 +31,7 @@ import {
   MAX_BOOK_RECORDS,
   migrateStorageData,
   normalizeSettings,
+  parseBookId,
   removeBookBookmarkEntry,
   renameBookPaths,
   toBookId,
@@ -283,8 +285,11 @@ export default class WaitforitCompanionPlugin extends Plugin {
       name: t("cmd.exportDigest"),
       checkCallback: (checking: boolean) => {
         const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
-        const targetFile =
-          readerView?.getActiveFile() ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null;
+        if (readerView) {
+          if (!checking) readerView.exportDigest();
+          return true;
+        }
+        const targetFile = this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null;
         if (!targetFile) return false;
         if (!checking) {
           void exportAnnotationsDigest(this.app, targetFile, this.settings.digestFolder);
@@ -413,8 +418,32 @@ export default class WaitforitCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "open-as-virtual-book",
+      name: t("cmd.openAsVirtualBook"),
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        if (!file) return false;
+        if (!checking) {
+          void this.openBookById(`moc:${file.path}`);
+        }
+        return true;
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
+        if (abstractFile instanceof TFolder) {
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.readFolderAsBook"))
+              .setIcon("library")
+              .onClick(() => {
+                void this.openBookById(`folder:${abstractFile.path}`);
+              });
+          });
+          return;
+        }
         if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;
         menu.addItem((item) => {
           item
@@ -422,6 +451,14 @@ export default class WaitforitCompanionPlugin extends Plugin {
             .setIcon("book-open")
             .onClick(() => {
               void this.openBookReader(abstractFile);
+            });
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle(t("action.readAsVirtualBook"))
+            .setIcon("book-copy")
+            .onClick(() => {
+              void this.openBookById(`moc:${abstractFile.path}`);
             });
         });
       })
@@ -719,26 +756,45 @@ export default class WaitforitCompanionPlugin extends Plugin {
   /** Opens the minimalist paper-and-ink reading shelf modal. */
   openReadingShelf(): void {
     new ReadingShelfModal(this.app, this, (entry) => {
-      const file = resolveFileForShelfEntry(this.app, entry);
-      if (file) {
-        void this.openBookReader(file);
-      }
+      void this.openBookById(entry.bookId);
     }).open();
   }
 
   /** Re-opens the most recently read existing book from storage. */
   async continueLastReading(): Promise<void> {
     for (const rec of this.getRecentBooks()) {
-      const colonIdx = rec.bookId.indexOf(":");
-      const relPath = colonIdx >= 0 ? rec.bookId.slice(colonIdx + 1) : rec.bookId;
-      const abstractFile = this.app.vault.getAbstractFileByPath(relPath);
-      if (abstractFile instanceof TFile && abstractFile.extension === "md") {
-        await this.openBookReader(abstractFile);
-        return;
-      }
+      if (await this.openBookById(rec.bookId)) return;
     }
     new Notice(t("shelf.noRecentNotice"));
     this.openReadingShelf();
+  }
+
+  /** Resolves a persisted book id (`file:` / `moc:` / `folder:`) into a fresh BookSource. */
+  createBookSource(bookId: string): BookSource | null {
+    const parsed = parseBookId(bookId);
+    if (!parsed) return null;
+    const target = this.app.vault.getAbstractFileByPath(parsed.path);
+    if (parsed.kind === "folder") {
+      return target instanceof TFolder ? new VirtualBookSource(this.app, "folder", target) : null;
+    }
+    if (!(target instanceof TFile) || target.extension !== "md") return null;
+    return parsed.kind === "moc"
+      ? new VirtualBookSource(this.app, "moc", target)
+      : new SingleFileBookSource(this.app, target);
+  }
+
+  /** Opens any persisted book id in the book reader; returns false when it no longer resolves. */
+  async openBookById(bookId: string): Promise<boolean> {
+    const source = this.createBookSource(bookId);
+    if (!source) return false;
+    if (source instanceof VirtualBookSource && (await source.resolveFiles()).length === 0) {
+      new Notice(t("book.emptyVirtualNotice"));
+      return false;
+    }
+    const currentLeaf = this.app.workspace.getLeaf(false);
+    const leaf = currentLeaf.getViewState().pinned ? this.app.workspace.getLeaf("tab") : currentLeaf;
+    await leaf.setViewState({ type: BOOK_READER_VIEW_TYPE, state: { bookId: source.id } });
+    return true;
   }
 
   /** Opens the note in the book reader, respecting pinned tabs. */

@@ -19,6 +19,32 @@ async function loadDigestCore() {
   return import(dataUrl);
 }
 
+test("buildBookDigestDocument groups multi-note annotations per source file with per-file backlinks", async () => {
+  const { buildBookDigestDocument } = await loadDigestCore();
+  const sources = [
+    {
+      path: "Book/01 Intro.md",
+      raw: "# Intro\n\n==🟡Same heading quote== one.\n",
+    },
+    {
+      path: "Book/02 Body.md",
+      raw: "# Intro\n\n==🟢Same heading quote== two.\n",
+    },
+  ];
+  const res = buildBookDigestDocument(sources, {
+    title: "Book — Digest",
+    sourceLink: "Book",
+    exportedAt: "2026-12-04T00:00:00Z",
+    colorNames: { plain: "Plain", red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", blue: "Blue", purple: "Purple" },
+    untitledSection: "Overview",
+  });
+  assert.equal(res.count, 2);
+  assert.ok(res.markdown.includes("## 01 Intro · Intro"));
+  assert.ok(res.markdown.includes("## 02 Body · Intro"));
+  assert.ok(res.markdown.includes("[[Book/01 Intro#Intro]]"));
+  assert.ok(res.markdown.includes("[[Book/02 Body#Intro]]"));
+});
+
 test("buildAnnotationsDigestDocument handles empty annotations cleanly", async () => {
   const { buildAnnotationsDigestDocument, isWaitforitDigestNote } = await loadDigestCore();
   const res = buildAnnotationsDigestDocument("# Title\n\nPlain prose without marks.\n", {

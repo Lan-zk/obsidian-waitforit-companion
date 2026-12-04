@@ -21,8 +21,10 @@ export interface AnnotationDrawerOptions {
   hostEl: HTMLElement;
   adapter: AnnotationHostAdapter;
   mutateFile: (file: TFile, updater: (raw: string) => string | null) => Promise<boolean>;
+  /** All notes backing the current book; defaults to the adapter's single file. */
+  getFiles?: () => readonly TFile[];
   onStateChange?: (open: boolean) => void;
-  onExportDigest?: (file: TFile) => void;
+  onExportDigest?: () => void;
 }
 
 const COLOR_TITLE_KEYS: Record<HighlightColor, MessageKey> = {
@@ -106,8 +108,7 @@ export class AnnotationDrawer {
     this.exportBtn.hidden = !opts.onExportDigest;
     this.exportBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
-      const file = this.opts.adapter.getFile();
-      if (file) this.opts.onExportDigest?.(file);
+      this.opts.onExportDigest?.();
     });
 
     const closeBtn = headActions.createEl("button", {
@@ -170,7 +171,7 @@ export class AnnotationDrawer {
     return target instanceof Node && this.rootEl.contains(target);
   }
 
-  setExportHandler(handler?: (file: TFile) => void): void {
+  setExportHandler(handler?: () => void): void {
     this.opts.onExportDigest = handler;
     this.exportBtn.hidden = !handler;
   }
@@ -215,16 +216,27 @@ export class AnnotationDrawer {
     await this.refresh();
   }
 
-  async refresh(): Promise<void> {
+  private collectFiles(): TFile[] {
+    const files = this.opts.getFiles?.() ?? [];
+    if (files.length > 0) return [...files];
     const file = this.opts.adapter.getFile();
-    if (!file) {
-      this.records = [];
-      this.countEl.setText("0");
-      this.renderList();
-      return;
+    return file ? [file] : [];
+  }
+
+  private fileForRecord(rec: AnnotationRecord): TFile | null {
+    return this.collectFiles().find((file) => file.path === rec.filePath) ?? this.opts.adapter.getFile();
+  }
+
+  async refresh(): Promise<void> {
+    const files = this.collectFiles();
+    const records: AnnotationRecord[] = [];
+    for (const file of files) {
+      const raw = await this.opts.app.vault.cachedRead(file);
+      for (const rec of extractAnnotationsIndex(raw, { filePath: file.path })) {
+        records.push({ ...rec, id: `${file.path}#${rec.id}` });
+      }
     }
-    const raw = await this.opts.app.vault.cachedRead(file);
-    this.records = extractAnnotationsIndex(raw, { filePath: file.path });
+    this.records = records;
     this.countEl.setText(String(this.records.length));
     this.syncFilterButtons();
     this.renderList();
@@ -365,7 +377,7 @@ export class AnnotationDrawer {
 
   private async saveInlineNote(rec: AnnotationRecord, noteText: string): Promise<void> {
     if (this.mutating) return;
-    const file = this.opts.adapter.getFile();
+    const file = this.fileForRecord(rec);
     if (!file) return;
     this.mutating = true;
     try {
@@ -397,7 +409,7 @@ export class AnnotationDrawer {
 
   private async deleteRecord(rec: AnnotationRecord): Promise<void> {
     if (this.mutating) return;
-    const file = this.opts.adapter.getFile();
+    const file = this.fileForRecord(rec);
     if (!file) return;
     this.mutating = true;
     try {

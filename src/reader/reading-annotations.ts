@@ -42,6 +42,10 @@ export interface AnnotationSessionOptions {
   plugin: WaitforitCompanionPlugin;
   hostEl: HTMLElement;
   adapter: AnnotationHostAdapter;
+  /** All notes backing the current book; defaults to the adapter's single file. */
+  getFiles?: () => readonly TFile[];
+  /** Overrides the drawer export button (used for whole-book digests). */
+  exportDigest?: () => void;
 }
 
 /**
@@ -121,8 +125,14 @@ export class AnnotationSession {
       hostEl: opts.hostEl,
       adapter: opts.adapter,
       mutateFile: async (file, updater) => this.mutateFile(file, (raw) => updater(raw) ?? raw),
-      onExportDigest: (file) => {
-        void exportAnnotationsDigest(opts.plugin.app, file, opts.plugin.settings.digestFolder);
+      getFiles: opts.getFiles,
+      onExportDigest: () => {
+        if (opts.exportDigest) {
+          opts.exportDigest();
+          return;
+        }
+        const file = opts.adapter.getFile();
+        if (file) void exportAnnotationsDigest(opts.plugin.app, file, opts.plugin.settings.digestFolder);
       },
       onStateChange: (open) => {
         this.topBar.setDrawerOpen(open);

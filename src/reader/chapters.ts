@@ -211,7 +211,7 @@ export function chunkBySize(text: string, target: number): string[] {
   return chunks.length > 0 ? chunks : [normalized];
 }
 
-function buildSplitResult(chapters: string[], toc: TocEntry[]): ChapterSplit {
+export function buildSplitResult(chapters: string[], toc: TocEntry[]): ChapterSplit {
   const chars = chapters.map((chapter) => chapter.length);
   const charsBefore: number[] = [];
   let totalChars = 0;
