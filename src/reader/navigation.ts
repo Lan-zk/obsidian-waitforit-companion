@@ -1,0 +1,818 @@
+import { parseLinktext, setIcon, type App, type TFile } from "obsidian";
+import { t } from "../i18n";
+import type WaitforitCompanionPlugin from "../main";
+import {
+  anchorMatch,
+  buildDomTextIndex,
+  findAnchorChapter,
+  findSourceLineForAnchor,
+  type DomTextIndex,
+  type TextAnchor,
+} from "./anchors";
+import type { BookSource } from "./book-source";
+import { chapterAtGlobalRatio, type ChapterSplit, type TocEntry } from "./chapters";
+import type { SavedReadingPosition } from "../main";
+import {
+  clearSearchHighlights,
+  findRangeInContent,
+  highlightSearchRange,
+  searchChapters,
+  type SearchHit,
+} from "./search";
+import type { TocPreviewData } from "./toc-rail";
+import { extractSectionExcerpt } from "./toc-ui";
+
+export interface HeadingPageEntry {
+  page: number;
+  tocIndex: number;
+}
+
+export interface PendingHeadingTarget {
+  index: number;
+  text: string;
+}
+
+export interface PendingSearchTarget {
+  query: string;
+  ordinal: number;
+  fraction: number;
+  highlighted: boolean;
+}
+
+export interface HistoryEntry {
+  filePath: string;
+  chapterIndex: number;
+  pageRatio: number;
+  anchor: TextAnchor | null;
+}
+
+export interface NavigationHost {
+  app: App;
+  plugin: WaitforitCompanionPlugin;
+  getSource(): BookSource | null;
+  getSplit(): ChapterSplit | null;
+  getChapterIndex(): number;
+  getPage(): number;
+  setPage(page: number): void;
+  getTotalPages(): number;
+  getPageStride(): number;
+  isMeasured(): boolean;
+  getContentEl(): HTMLElement | null;
+  openFile(
+    file: TFile,
+    opts?: {
+      chapterIndex?: number;
+      pageRatio?: number | null;
+      anchor?: TextAnchor | null;
+      targetHeading?: string | null;
+    }
+  ): Promise<void>;
+  renderChapter(
+    index: number,
+    options?: { landAtEnd?: boolean; stashCurrent?: boolean; direction?: -1 | 0 | 1 }
+  ): Promise<void>;
+  applyTransform(
+    instant?: boolean,
+    direction?: number,
+    previousPage?: number,
+    preserveInteractiveTurn?: boolean,
+    skipOverlay?: boolean
+  ): void;
+  schedulePrefetch(): void;
+  dismissTurnPopovers(): void;
+  updateStatus(): void;
+}
+
+export function normalizeHeading(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function firstClientRect(range: Range): DOMRect {
+  const rects = range.getClientRects();
+  return rects.length > 0 ? rects[0] : range.getBoundingClientRect();
+}
+
+/**
+ * Manages text anchors, reading progress persistence, heading-page index,
+ * internal link jumps, and the in-reader back/forward history stack.
+ */
+export class ReaderNavigation {
+  private anchorIndex: DomTextIndex | null = null;
+  private readingAnchor: TextAnchor | null = null;
+  private pendingAnchor: TextAnchor | null = null;
+  private pendingHeading: PendingHeadingTarget | null = null;
+  private pendingSearch: PendingSearchTarget | null = null;
+  private pendingEndPage = false;
+  private pendingPageRatio: number | null = null;
+  private headingPages: HeadingPageEntry[] = [];
+  private readonly tocPreviewCache = new Map<number, TocPreviewData>();
+  readonly historyBack: HistoryEntry[] = [];
+  readonly historyForward: HistoryEntry[] = [];
+
+  constructor(private readonly host: NavigationHost) {}
+
+  resetChapterState(landAtEnd = false): void {
+    this.pendingEndPage = landAtEnd;
+    this.anchorIndex = null;
+    this.headingPages = [];
+  }
+
+  clearPendingTargets(): void {
+    this.pendingHeading = null;
+    this.pendingSearch = null;
+    this.pendingAnchor = null;
+    this.pendingEndPage = false;
+    this.pendingPageRatio = null;
+    this.readingAnchor = null;
+  }
+
+  clearSearchTarget(): void {
+    this.pendingSearch = null;
+  }
+
+  clearTocPreviews(): void {
+    this.tocPreviewCache.clear();
+  }
+
+  invalidateAnchorIndex(): void {
+    this.anchorIndex = null;
+  }
+
+  setPendingHeading(target: PendingHeadingTarget | null): void {
+    this.pendingHeading = target;
+  }
+
+  setPendingSearch(target: PendingSearchTarget | null): void {
+    this.pendingSearch = target;
+  }
+
+  setPendingAnchor(anchor: TextAnchor | null, pageRatio: number | null): void {
+    this.pendingAnchor = anchor;
+    this.pendingPageRatio = pageRatio;
+  }
+
+  setPendingPageRatio(pageRatio: number | null): void {
+    this.pendingPageRatio = pageRatio;
+  }
+
+  onUserPageTurn(): void {
+    this.readingAnchor = null;
+    this.pendingAnchor = null;
+    this.pendingEndPage = false;
+    this.pendingPageRatio = null;
+  }
+
+  hasPendingTargets(): boolean {
+    return Boolean(
+      this.pendingAnchor ||
+        this.pendingHeading ||
+        this.pendingSearch ||
+        this.pendingEndPage ||
+        this.pendingPageRatio !== null
+    );
+  }
+
+  getActiveAnchor(): TextAnchor | null {
+    return this.readingAnchor ?? this.captureAnchor();
+  }
+
+  getPendingOrActiveAnchor(): TextAnchor | null {
+    return this.pendingAnchor ?? this.readingAnchor ?? this.captureAnchor();
+  }
+
+  private textIndex(): DomTextIndex | null {
+    const content = this.host.getContentEl();
+    if (!content) return null;
+    if (!this.anchorIndex) this.anchorIndex = buildDomTextIndex(content);
+    return this.anchorIndex;
+  }
+
+  pageOfRect(rect: DOMRect): number {
+    const content = this.host.getContentEl();
+    const pageStride = this.host.getPageStride();
+    if (!content || pageStride <= 0) return this.host.getPage();
+    const offset = rect.left - content.getBoundingClientRect().left;
+    const page = Math.floor(offset / pageStride + 0.001);
+    const totalPages = this.host.getTotalPages();
+    return Number.isFinite(page) ? Math.max(0, Math.min(totalPages - 1, page)) : 0;
+  }
+
+  globalProgress(withinChapter?: number): number {
+    const split = this.host.getSplit();
+    const page = this.host.getPage();
+    const totalPages = this.host.getTotalPages();
+    if (!split || split.totalChars <= 0) {
+      return totalPages > 1 ? page / (totalPages - 1) : 0;
+    }
+    const within = withinChapter ?? (totalPages > 1 ? page / (totalPages - 1) : 0);
+    const chapterIndex = this.host.getChapterIndex();
+    const before = split.charsBefore[chapterIndex] ?? 0;
+    const chars = split.chars[chapterIndex] ?? 0;
+    return (before + within * chars) / split.totalChars;
+  }
+
+  captureAnchor(): TextAnchor | null {
+    if (!this.host.isMeasured() || !this.host.getPageStride()) return null;
+    const index = this.textIndex();
+    if (!index || !index.text) return null;
+
+    const currentPage = this.host.getPage();
+    let lo = 0;
+    let hi = index.text.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const range = index.rangeAt(mid) ?? index.rangeAt(mid + 1);
+      const page = range ? this.pageOfRect(firstClientRect(range)) : currentPage;
+      if (page < currentPage) lo = mid + 1;
+      else hi = mid;
+    }
+    while (lo < index.text.length && (!index.rangeAt(lo) || index.text[lo] === " ")) lo++;
+
+    const range = index.rangeAt(lo);
+    if (!range || this.pageOfRect(firstClientRect(range)) !== currentPage) return null;
+
+    const hint = this.globalProgress(lo / Math.max(1, index.text.length));
+    return {
+      v: 1,
+      quote: index.text.slice(lo, lo + 96),
+      prefix: index.text.slice(Math.max(0, lo - 48), lo),
+      hint,
+    };
+  }
+
+  private anchorPage(anchor: TextAnchor): number | null {
+    const index = this.textIndex();
+    const split = this.host.getSplit();
+    if (!index || !split) return null;
+    const withinHint = chapterAtGlobalRatio(
+      split.charsBefore,
+      split.chars,
+      split.totalChars,
+      anchor.hint
+    ).within;
+    const match = anchorMatch(index.text, anchor, withinHint);
+    const range = match ? index.rangeAt(match.start) : null;
+    return range ? this.pageOfRect(firstClientRect(range)) : null;
+  }
+
+  retainLayoutAnchor(): void {
+    if (!this.pendingAnchor && !this.pendingHeading && !this.pendingSearch && this.host.isMeasured()) {
+      this.pendingAnchor = this.readingAnchor ?? this.captureAnchor();
+      if (this.pendingAnchor) {
+        const totalPages = this.host.getTotalPages();
+        this.pendingPageRatio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+      }
+    }
+  }
+
+  resolvePendingPage(currentPage: number, totalPages: number, mediaPending: boolean): number {
+    const content = this.host.getContentEl();
+    let nextPage = currentPage;
+
+    if (this.pendingHeading) {
+      const targetEl = this.resolveHeadingEl(this.pendingHeading.index, this.pendingHeading.text);
+      if (targetEl) nextPage = this.pageOfRect(targetEl.getBoundingClientRect());
+      if (!mediaPending) this.pendingHeading = null;
+    } else if (this.pendingSearch && content) {
+      const range = findRangeInContent(content, this.pendingSearch.query, this.pendingSearch.ordinal);
+      if (range) {
+        nextPage = this.pageOfRect(firstClientRect(range));
+        if (!this.pendingSearch.highlighted) {
+          highlightSearchRange(content, range);
+          this.pendingSearch.highlighted = true;
+        }
+      } else {
+        nextPage = Math.round(this.pendingSearch.fraction * (totalPages - 1));
+      }
+      if (!mediaPending) this.pendingSearch = null;
+    } else if (this.pendingAnchor) {
+      const resolvedPage = this.anchorPage(this.pendingAnchor);
+      if (resolvedPage !== null) {
+        nextPage = resolvedPage;
+      } else if (this.pendingPageRatio !== null) {
+        nextPage = Math.round(this.pendingPageRatio * (totalPages - 1));
+      }
+      if (!mediaPending) {
+        this.readingAnchor = resolvedPage !== null ? this.pendingAnchor : null;
+        this.pendingAnchor = null;
+        this.pendingPageRatio = null;
+      }
+    } else if (this.pendingEndPage) {
+      nextPage = totalPages - 1;
+      if (!mediaPending) this.pendingEndPage = false;
+    } else if (this.pendingPageRatio !== null) {
+      nextPage = Math.round(this.pendingPageRatio * (totalPages - 1));
+      if (!mediaPending) this.pendingPageRatio = null;
+    }
+
+    return Math.max(0, Math.min(totalPages - 1, nextPage));
+  }
+
+  persistCurrentReadingPosition(flushNow = false): void {
+    const source = this.host.getSource();
+    const file = source?.primaryFile ?? source?.resolveFile(this.host.getChapterIndex()) ?? null;
+    if (!file || !this.host.isMeasured()) return;
+    if (this.hasPendingTargets()) return;
+
+    const totalPages = this.host.getTotalPages();
+    const anchor = this.readingAnchor ?? this.captureAnchor();
+    const ratio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+    this.host.plugin.saveReadingPosition(
+      file.path,
+      {
+        chapterIndex: this.host.getChapterIndex(),
+        ratio,
+        anchor: anchor ?? undefined,
+        updatedAt: Date.now(),
+      },
+      flushNow
+    );
+  }
+
+  private headingEls(): HTMLElement[] {
+    const content = this.host.getContentEl();
+    if (!content) return [];
+    return Array.from(content.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")).filter(
+      (el) =>
+        !el.classList.contains("wf-reader-doc-title") &&
+        !el.closest(".markdown-embed, blockquote, .callout")
+    );
+  }
+
+  resolveHeadingEl(index: number, text: string): HTMLElement | null {
+    const els = this.headingEls();
+    if (els.length === 0) return null;
+    const want = normalizeHeading(text);
+    if (want) {
+      let best: HTMLElement | null = null;
+      let bestDistance = Infinity;
+      for (let i = 0; i < els.length; i++) {
+        if (normalizeHeading(els[i].textContent ?? "") !== want) continue;
+        const d = Math.abs(i - index);
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = els[i];
+        }
+      }
+      if (best) return best;
+    }
+    return els[index] ?? null;
+  }
+
+  indexHeadingPages(): void {
+    this.headingPages = [];
+    const split = this.host.getSplit();
+    const content = this.host.getContentEl();
+    if (!split || !content || this.host.getPageStride() <= 0) return;
+    const chapterIndex = this.host.getChapterIndex();
+    const mine: number[] = [];
+    for (let i = 0; i < split.toc.length; i++) {
+      if (split.toc[i].chapter === chapterIndex) mine.push(i);
+    }
+    if (mine.length === 0) return;
+
+    const els = this.headingEls();
+    if (els.length === 0) return;
+
+    const exact = els.length === mine.length;
+    const indexed: HeadingPageEntry[] = [];
+    mine.forEach((tocIndex, k) => {
+      const entry = split.toc[tocIndex];
+      const el = exact ? els[k] : this.resolveHeadingEl(entry.headingInChapter, entry.text);
+      if (el) {
+        indexed.push({ page: this.pageOfRect(el.getBoundingClientRect()), tocIndex });
+      }
+    });
+    indexed.sort((a, b) => a.page - b.page);
+    this.headingPages = indexed;
+  }
+
+  currentTocIndex(): number {
+    const split = this.host.getSplit();
+    if (!split || split.toc.length === 0) return -1;
+    const page = this.host.getPage();
+    let active = -1;
+    for (const item of this.headingPages) {
+      if (item.page < page) {
+        active = item.tocIndex;
+      } else if (item.page === page) {
+        return item.tocIndex;
+      } else {
+        break;
+      }
+    }
+    if (active >= 0) return active;
+
+    const chapterIndex = this.host.getChapterIndex();
+    for (let i = split.toc.length - 1; i >= 0; i--) {
+      if (split.toc[i].chapter < chapterIndex) return i;
+    }
+    return -1;
+  }
+
+  resolveCurrentSectionTitle(): string {
+    const split = this.host.getSplit();
+    const tocIdx = this.currentTocIndex();
+    if (tocIdx >= 0 && split) {
+      return split.toc[tocIdx].text;
+    }
+    const source = this.host.getSource();
+    return source?.getChapterTitle(this.host.getChapterIndex()) ?? t("reader.tocTitle");
+  }
+
+  getTocPreview(entry: TocEntry, index: number): TocPreviewData {
+    const cached = this.tocPreviewCache.get(index);
+    if (cached) return cached;
+
+    const bodyLines = this.host.getSource()?.getBodyLines(entry.chapter) ?? [];
+    const title = entry.text.trim() || t("reader.tocUntitled");
+    const extracted = extractSectionExcerpt(
+      (n) => (n >= 0 && n < bodyLines.length ? bodyLines[n] : undefined),
+      bodyLines.length,
+      entry.line,
+      { headingLevel: entry.level }
+    );
+    const preview: TocPreviewData = {
+      title,
+      excerpt: extracted.text,
+      isMuted: extracted.isMuted,
+    };
+    this.tocPreviewCache.set(index, preview);
+    return preview;
+  }
+
+  private captureHistoryEntry(): HistoryEntry | null {
+    const file = this.host.getSource()?.resolveFile(this.host.getChapterIndex());
+    if (!file) return null;
+    const totalPages = this.host.getTotalPages();
+    const pageRatio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
+    return {
+      filePath: file.path,
+      chapterIndex: this.host.getChapterIndex(),
+      pageRatio,
+      anchor: this.readingAnchor ?? this.captureAnchor(),
+    };
+  }
+
+  private async restoreHistoryEntry(entry: HistoryEntry): Promise<void> {
+    const file = this.host.app.vault.getFileByPath(entry.filePath);
+    if (!file) return;
+    await this.host.openFile(file, {
+      chapterIndex: entry.chapterIndex,
+      pageRatio: entry.pageRatio,
+      anchor: entry.anchor,
+    });
+    this.host.updateStatus();
+    this.host.app.workspace.requestSaveLayout();
+  }
+
+  async goHistoryBack(): Promise<void> {
+    const prev = this.historyBack.pop();
+    if (!prev) return;
+    const current = this.captureHistoryEntry();
+    if (current) this.historyForward.push(current);
+    await this.restoreHistoryEntry(prev);
+  }
+
+  async goHistoryForward(): Promise<void> {
+    const next = this.historyForward.pop();
+    if (!next) return;
+    const current = this.captureHistoryEntry();
+    if (current) this.historyBack.push(current);
+    await this.restoreHistoryEntry(next);
+  }
+
+  handleInternalLinkClick(linkEl: HTMLAnchorElement, event: MouseEvent): void {
+    const chapterIndex = this.host.getChapterIndex();
+    const file = this.host.getSource()?.resolveFile(chapterIndex);
+    if (!file) return;
+    const linktext = linkEl.getAttribute("data-href") ?? linkEl.getAttribute("href") ?? "";
+    if (!linktext) return;
+
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1) {
+      event.preventDefault();
+      void this.host.app.workspace.openLinkText(linktext, file.path, true);
+      return;
+    }
+
+    const { path: linkPath, subpath } = parseLinktext(linktext);
+    const dest = this.host.app.metadataCache.getFirstLinkpathDest(linkPath || file.path, file.path);
+    if (!dest || dest.extension !== "md") {
+      event.preventDefault();
+      void this.host.app.workspace.openLinkText(linktext, file.path, false);
+      return;
+    }
+
+    event.preventDefault();
+    const headingSubpath = subpath.startsWith("#") && !subpath.startsWith("#^") ? subpath.slice(1) : null;
+
+    if (dest === file) {
+      const split = this.host.getSplit();
+      if (headingSubpath && split) {
+        const want = normalizeHeading(headingSubpath);
+        const entry = split.toc.find((item) => normalizeHeading(item.text) === want);
+        if (entry) {
+          this.goToTocEntry(entry);
+          return;
+        }
+      }
+      return;
+    }
+
+    const current = this.captureHistoryEntry();
+    if (current) {
+      this.historyBack.push(current);
+      this.historyForward.length = 0;
+    }
+    void this.host.openFile(dest, { targetHeading: headingSubpath }).then(() => {
+      this.host.updateStatus();
+      this.host.app.workspace.requestSaveLayout();
+    });
+  }
+
+  goTo(page: number, instant = false, skipOverlay = false): void {
+    const current = this.host.getPage();
+    const target = Math.max(0, Math.min(page, this.host.getTotalPages() - 1));
+    if (target !== current) {
+      const direction = target > current ? 1 : -1;
+      this.host.dismissTurnPopovers();
+      this.onUserPageTurn();
+      this.host.setPage(target);
+      this.host.applyTransform(instant, direction, current, false, skipOverlay);
+      this.host.updateStatus();
+      this.persistCurrentReadingPosition();
+      this.host.schedulePrefetch();
+      this.host.app.workspace.requestSaveLayout();
+    }
+  }
+
+  commitInteractiveCurlPage(targetPage: number): void {
+    this.host.setPage(targetPage);
+    this.onUserPageTurn();
+    this.host.applyTransform(true, 0, targetPage, true);
+    this.host.updateStatus();
+    this.persistCurrentReadingPosition();
+    this.host.schedulePrefetch();
+    this.host.app.workspace.requestSaveLayout();
+  }
+
+  goToTocEntry(entry: TocEntry): void {
+    if (!this.host.getSplit()) return;
+    if (entry.chapter === this.host.getChapterIndex()) {
+      const el = this.resolveHeadingEl(entry.headingInChapter, entry.text);
+      if (el) this.goTo(this.pageOfRect(el.getBoundingClientRect()));
+      return;
+    }
+    this.onUserPageTurn();
+    this.setPendingHeading({ index: entry.headingInChapter, text: entry.text });
+    void this.host.renderChapter(entry.chapter);
+    this.host.app.workspace.requestSaveLayout();
+  }
+
+  searchBook(query: string): SearchHit[] {
+    const split = this.host.getSplit();
+    if (!split) return [];
+    return searchChapters(split.chapters, split.charsBefore, split.chars, split.totalChars, query);
+  }
+
+  goToSearchHit(hit: SearchHit): void {
+    const content = this.host.getContentEl();
+    if (!this.host.getSplit() || !content) return;
+    if (hit.chapter !== this.host.getChapterIndex()) {
+      this.onUserPageTurn();
+      this.setPendingSearch({
+        query: hit.query,
+        ordinal: hit.ordinal,
+        fraction: hit.fraction,
+        highlighted: false,
+      });
+      void this.host.renderChapter(hit.chapter);
+      return;
+    }
+
+    clearSearchHighlights(content);
+    const range = findRangeInContent(content, hit.query, hit.ordinal);
+    if (range) {
+      const page = this.pageOfRect(firstClientRect(range));
+      highlightSearchRange(content, range);
+      this.goTo(page, true);
+    } else {
+      this.goTo(Math.round(hit.fraction * (this.host.getTotalPages() - 1)), true);
+    }
+  }
+
+  async goNext(instant = false): Promise<boolean> {
+    const split = this.host.getSplit();
+    if (!split) return false;
+    const page = this.host.getPage();
+    if (page < this.host.getTotalPages() - 1) {
+      this.goTo(page + 1, instant);
+      return true;
+    }
+    const chapterIndex = this.host.getChapterIndex();
+    if (chapterIndex < split.chapters.length - 1) {
+      this.onUserPageTurn();
+      await this.host.renderChapter(chapterIndex + 1, { direction: 1 });
+      this.host.app.workspace.requestSaveLayout();
+      return true;
+    }
+    return false;
+  }
+
+  async goPrevious(instant = false): Promise<boolean> {
+    if (!this.host.getSplit()) return false;
+    const page = this.host.getPage();
+    if (page > 0) {
+      this.goTo(page - 1, instant);
+      return true;
+    }
+    const chapterIndex = this.host.getChapterIndex();
+    if (chapterIndex > 0) {
+      this.onUserPageTurn();
+      await this.host.renderChapter(chapterIndex - 1, { landAtEnd: true, direction: -1 });
+      this.host.app.workspace.requestSaveLayout();
+      return true;
+    }
+    return false;
+  }
+
+  resolveLeaveTarget(): { file: TFile; line: number } | null {
+    const source = this.host.getSource();
+    const chapterIndex = this.host.getChapterIndex();
+    const file = source?.resolveFile(chapterIndex);
+    if (!source || !file) return null;
+
+    const anchor = this.readingAnchor ?? this.captureAnchor();
+    const tocIdx = this.currentTocIndex();
+    const split = this.host.getSplit();
+    const fallbackBodyLine = tocIdx >= 0 && split ? split.toc[tocIdx].line : 0;
+    const bodyLines = source.getBodyLines(chapterIndex);
+    const bodyLine = findSourceLineForAnchor(bodyLines as string[], anchor, fallbackBodyLine);
+    return {
+      file,
+      line: source.getBodyLineOffset(chapterIndex) + bodyLine,
+    };
+  }
+
+  /** Computes the target chapter and configures pending anchor/heading/ratio restoration on open. */
+  planInitialChapter(
+    split: ChapterSplit,
+    saved: SavedReadingPosition | null,
+    opts: {
+      chapterIndex?: number;
+      pageRatio?: number | null;
+      anchor?: TextAnchor | null;
+      targetHeading?: string | null;
+    }
+  ): number {
+    let targetChapter = Math.max(
+      0,
+      Math.min(opts.chapterIndex ?? saved?.chapterIndex ?? 0, split.chapters.length - 1)
+    );
+    this.clearPendingTargets();
+
+    const anchorToRestore = opts.anchor ?? saved?.anchor ?? null;
+    const ratioToRestore = opts.pageRatio !== undefined ? opts.pageRatio : saved ? saved.ratio : null;
+
+    if (opts.targetHeading) {
+      const want = normalizeHeading(opts.targetHeading);
+      const entry = split.toc.find((item) => normalizeHeading(item.text) === want);
+      if (entry) {
+        targetChapter = entry.chapter;
+        this.setPendingHeading({ index: entry.headingInChapter, text: entry.text });
+      }
+    } else if (anchorToRestore) {
+      const fallback = typeof ratioToRestore === "number" ? ratioToRestore : 0;
+      targetChapter = findAnchorChapter(
+        split.chapters,
+        split.charsBefore,
+        split.chars,
+        split.totalChars,
+        anchorToRestore,
+        fallback
+      );
+      this.setPendingAnchor(anchorToRestore, ratioToRestore);
+    } else if (typeof ratioToRestore === "number") {
+      this.setPendingPageRatio(ratioToRestore);
+    }
+
+    return targetChapter;
+  }
+}
+
+export interface ReaderStatusHandles {
+  backBtn: HTMLButtonElement;
+  prevBtn: HTMLButtonElement;
+  nextBtn: HTMLButtonElement;
+  tocBtn: HTMLButtonElement;
+  layoutToggleBtn: HTMLButtonElement;
+  layoutToggleIcon: HTMLSpanElement;
+  layoutToggleText: HTMLSpanElement;
+  statusCounter: HTMLElement;
+  statusMetaEl: HTMLSpanElement;
+}
+
+export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandles {
+  const statusBar = viewport.createDiv({ cls: "wf-reader-status" });
+  const navGroup = statusBar.createDiv({ cls: "wf-reader-status-group" });
+  const attr = (label: string, extra?: Record<string, string>) => ({
+    type: "button",
+    "aria-label": label,
+    "data-tooltip-position": "top",
+    ...extra,
+  });
+
+  const backBtn = navGroup.createEl("button", {
+    cls: "wf-reader-nav-btn wf-reader-back-btn clickable-icon",
+    text: "↩",
+    attr: attr(t("reader.historyBack"), { hidden: "true" }),
+  });
+  const prevBtn = navGroup.createEl("button", {
+    cls: "wf-reader-nav-btn clickable-icon",
+    text: "‹",
+    attr: attr(t("reader.prevPage")),
+  });
+  const statusCounter = navGroup.createSpan({ cls: "wf-reader-counter" });
+  const nextBtn = navGroup.createEl("button", {
+    cls: "wf-reader-nav-btn clickable-icon",
+    text: "›",
+    attr: attr(t("reader.nextPage")),
+  });
+  const statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
+
+  const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
+  const tocBtn = rightGroup.createEl("button", {
+    cls: "wf-reader-layout-btn wf-reader-toc-btn clickable-icon",
+    attr: attr(t("reader.openToc")),
+  });
+  setIcon(tocBtn.createSpan({ cls: "wf-reader-layout-icon" }), "list");
+  tocBtn.createSpan({ cls: "wf-reader-layout-text", text: t("action.toc") });
+
+  const layoutToggleBtn = rightGroup.createEl("button", {
+    cls: "wf-reader-layout-btn clickable-icon",
+    attr: attr(t("action.switchToSingle")),
+  });
+  const layoutToggleIcon = layoutToggleBtn.createSpan({ cls: "wf-reader-layout-icon" });
+  const layoutToggleText = layoutToggleBtn.createSpan({ cls: "wf-reader-layout-text" });
+
+  return {
+    backBtn,
+    prevBtn,
+    nextBtn,
+    tocBtn,
+    layoutToggleBtn,
+    layoutToggleIcon,
+    layoutToggleText,
+    statusCounter,
+    statusMetaEl,
+  };
+}
+
+export function updateReaderStatusBar(
+  handles: ReaderStatusHandles,
+  params: {
+    chapterIndex: number;
+    chapterCount: number;
+    page: number;
+    totalPages: number;
+    isSpread: boolean;
+    hasHistoryBack: boolean;
+    globalProgress: number;
+    sectionTitle: string;
+  }
+): void {
+  const {
+    chapterIndex,
+    chapterCount,
+    page,
+    totalPages,
+    isSpread,
+    hasHistoryBack,
+    globalProgress,
+    sectionTitle,
+  } = params;
+
+  handles.prevBtn.disabled = chapterIndex === 0 && page === 0;
+  handles.nextBtn.disabled = chapterIndex >= chapterCount - 1 && page >= totalPages - 1;
+  if (hasHistoryBack) handles.backBtn.removeAttribute("hidden");
+  else handles.backBtn.setAttribute("hidden", "true");
+
+  setIcon(handles.layoutToggleIcon, isSpread ? "book-open" : "file");
+  handles.layoutToggleText.setText(isSpread ? t("reader.doubleShort") : t("reader.singleShort"));
+  handles.layoutToggleBtn.setAttribute(
+    "aria-label",
+    isSpread ? t("action.switchToSingle") : t("action.switchToDouble")
+  );
+  handles.prevBtn.setAttribute("aria-label", t("reader.prevPage"));
+  handles.nextBtn.setAttribute("aria-label", t("reader.nextPage"));
+  handles.backBtn.setAttribute("aria-label", t("reader.historyBack"));
+
+  const pct = Math.max(0, Math.min(100, Math.round(globalProgress * 100)));
+  const pageSpan = isSpread
+    ? `${page * 2 + 1}–${page * 2 + 2} / ${totalPages * 2}`
+    : `${page + 1} / ${totalPages}`;
+  handles.statusCounter.setText(
+    chapterCount > 1 ? `${chapterIndex + 1}/${chapterCount} · ${pageSpan} · ${pct}%` : `${pageSpan} · ${pct}%`
+  );
+  handles.statusMetaEl.setText(sectionTitle);
+}
