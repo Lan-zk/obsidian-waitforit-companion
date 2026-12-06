@@ -98,6 +98,47 @@ export async function runMeadowSuite(page) {
   assert.equal(reducedDiag.paused, true, "Engine should pause under prefers-reduced-motion: reduce");
   assert.equal(reducedDiag.phase, 0, "Engine should freeze phase at 0 under reduced motion");
 
+  // Regression probe: macOS frameless left ribbon ::before drag strip must not overlap first ribbon button
+  const ribbonProbe = await page.evaluate(() => {
+    const workspace = document.querySelector(".workspace");
+    if (!workspace) return null;
+    const style = document.createElement("style");
+    style.textContent = `
+      .workspace { display: flex; flex-direction: row; }
+      .workspace-ribbon.mod-left { width: 44px; margin-top: 40px; flex: none; }
+      .workspace-ribbon.mod-left::before {
+        content: ""; position: absolute; top: 0; left: 0; width: 44px; height: 40px; pointer-events: auto;
+      }
+      .side-dock-ribbon-action { width: 28px; height: 28px; margin: 12px auto 0; }
+    `;
+    const ribbon = document.createElement("div");
+    ribbon.className = "workspace-ribbon side-dock-ribbon mod-left";
+    const actions = document.createElement("div");
+    actions.className = "side-dock-actions";
+    const btn = document.createElement("div");
+    btn.className = "clickable-icon side-dock-ribbon-action";
+    actions.appendChild(btn);
+    ribbon.appendChild(actions);
+    document.head.appendChild(style);
+    workspace.insertBefore(ribbon, workspace.firstChild);
+
+    const rect = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const cs = getComputedStyle(ribbon);
+    const result = {
+      position: cs.position,
+      zIndex: Number(cs.zIndex),
+      hitMatchesBtn: hit === btn || btn.contains(hit),
+    };
+    ribbon.remove();
+    style.remove();
+    return result;
+  });
+  assert.ok(ribbonProbe, "Ribbon probe should run inside .workspace");
+  assert.equal(ribbonProbe.position, "static", "Left ribbon must stay position: static so ::before anchors to titlebar");
+  assert.ok(ribbonProbe.zIndex >= 1, `Left ribbon must layer above Meadow canvas (got zIndex=${ribbonProbe.zIndex})`);
+  assert.equal(ribbonProbe.hitMatchesBtn, true, "First left-ribbon button must be hit-testable (not covered by ::before)");
+
   // Verify clean destroy() teardown
   const afterDestroy = await page.evaluate(() => {
     window.__wfEngine.destroy();

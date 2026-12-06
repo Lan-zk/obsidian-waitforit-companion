@@ -67,6 +67,17 @@ function checkSentenceCase(label) {
   return null;
 }
 
+const BANNED_ZH_TERMS = ["翻书器", "正摆", "案头", "藏书笺", "纸纱", "声部", "字体令牌"];
+
+function checkZhCopy(label) {
+  for (const term of BANNED_ZH_TERMS) {
+    if (label.includes(term)) {
+      return `Awkward/jargon Chinese term "${term}" in "${label}"`;
+    }
+  }
+  return null;
+}
+
 function isUiLabelKey(key) {
   return (
     key.startsWith("cmd.") ||
@@ -184,6 +195,10 @@ export function lintI18nSource(rawSource, referenceInfo = null) {
   for (const [key, entry] of zhMap.entries()) {
     if (!enMap.has(key)) {
       errors.push(`src/i18n.ts:${entry.line}: Key "${key}" exists in ZH_MESSAGES but is missing from EN_MESSAGES`);
+    }
+    const zhIssue = checkZhCopy(entry.value);
+    if (zhIssue) {
+      errors.push(`src/i18n.ts:${entry.line}: [${key}] ${zhIssue}`);
     }
   }
 
@@ -390,6 +405,8 @@ const REQUIRED_COMPANION_CSS_CONTRACT = [
   ".wf-anno-note-pop",
   ".wf-lp-fn-aside",
   "waitforit-book-reader",
+  ".wf-bookshelf-view",
+  ".wf-book-section",
   "body.e-ink",
 ];
 
@@ -525,6 +542,13 @@ function runSelfTest() {
       code: `
         const EN_MESSAGES = { "cmd.open": "Open book", "cmd.extra": "Extra action" } as const;
         const ZH_MESSAGES = { "cmd.open": "打开书" };
+      `,
+    },
+    {
+      name: "i18n banned Chinese jargon violation",
+      code: `
+        const EN_MESSAGES = { "cmd.open": "Open book" } as const;
+        const ZH_MESSAGES = { "cmd.open": "打开翻书器" };
       `,
     },
   ];

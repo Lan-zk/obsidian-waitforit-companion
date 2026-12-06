@@ -330,5 +330,61 @@ export async function runReaderPaginationSuite(page) {
   assert.equal(featureCheck.openOpacity, "1", "Markdown TOC card must reveal when .is-open is active");
   assert.equal(featureCheck.narrowDisplay, "none", "Markdown TOC rail must auto-hide on narrow panes (< 50rem)");
   assert.notEqual(featureCheck.narrowModalDisplay, "none", "Command-triggered TOC modal must still show on narrow panes");
+
+  // Regression probe: packed multi-section virtual book chapters populate both columns cleanly
+  const packedProbe = await page.evaluate(() => {
+    const pageWidth = 420;
+    const gap = 48;
+    const stageWidth = pageWidth * 2 + gap;
+    const stage = document.createElement("div");
+    stage.className = "wf-reader-stage wf-two";
+    stage.style.cssText = `position:fixed;left:40px;top:40px;width:${stageWidth}px;height:600px;background:#faf9f6;overflow:hidden;z-index:9999;`;
+
+    const content = document.createElement("div");
+    content.className = "wf-reader-content markdown-rendered";
+    content.style.cssText = `width:${stageWidth}px;height:100%;column-width:${pageWidth}px;column-gap:${gap}px;column-fill:auto;`;
+
+    const makeSection = (titleText) => {
+      const sec = document.createElement("section");
+      sec.className = "wf-book-section";
+      const h1 = document.createElement("h1");
+      h1.className = "wf-reader-doc-title inline-title";
+      h1.textContent = titleText;
+      const p = document.createElement("p");
+      p.textContent = "Short note content that fits easily on a single page.";
+      sec.appendChild(h1);
+      sec.appendChild(p);
+      return { sec, h1 };
+    };
+
+    const s0 = makeSection("01-paper");
+    const s1 = makeSection("02-typography");
+    content.appendChild(s0.sec);
+    content.appendChild(s1.sec);
+    stage.appendChild(content);
+    document.body.appendChild(stage);
+
+    const stageRect = stage.getBoundingClientRect();
+    const r0 = s0.sec.getBoundingClientRect();
+    const r1 = s1.sec.getBoundingClientRect();
+    const t0 = s0.h1.getBoundingClientRect();
+    const t1 = s1.h1.getBoundingClientRect();
+    stage.remove();
+
+    return {
+      stageLeft: stageRect.left,
+      stageWidth: stageRect.width,
+      r0Left: r0.left,
+      r0Right: r0.right,
+      r1Left: r1.left,
+      topDelta: Math.abs(t0.top - t1.top),
+    };
+  });
+  assert.ok(packedProbe.r1Left > packedProbe.r0Right, "Second short section must flow into the right column");
+  assert.ok(
+    packedProbe.r1Left >= packedProbe.stageLeft + packedProbe.stageWidth / 2 - 2,
+    `Second section must start in the right page half (got left=${packedProbe.r1Left})`
+  );
+  assert.ok(packedProbe.topDelta <= 2, `Paired section headings must align at the top (delta=${packedProbe.topDelta}px)`);
 }
 
