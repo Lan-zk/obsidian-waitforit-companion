@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- Fixed iOS/iPad WKWebView auto-zoom on Bookshelf search, detail edit fields, and picker inputs by setting `font-size: 16px` under `body.is-mobile` (`src/styles/_bookshelf.scss`).
+- Added a standalone + Waitforit Theme Chromium E2E suite for Bookshelf (`scripts/tests/bookshelf.mjs`) with hostile Obsidian `button:not(.clickable-icon)` baselines and mobile `>= 16px` input checks, plus macOS frameless left-ribbon hit-test (`scripts/tests/meadow.mjs`) and packed virtual-book two-page spread probes (`scripts/tests/reader-pagination.mjs`).
+- Added historical Obsidian/cross-platform/privacy lints (`scripts/lint.mjs`, verified by 19 self-test cases in `scripts/lint-self-test.mjs`): banning `@layer`, raw `100vh`, `scrollbar-width: thin`, unscoped `.workspace > position: relative`, mobile `> .view-header position: relative`, network calls/`console.log`, and awkward Chinese UI terms.
+- Added a minimal root `AGENTS.md` after blinded ablation evaluation.
+
 ## 0.4.1
 
 - Fixed the left ribbon's top button ("Open bookshelf") losing hover and click interaction when Meadow is enabled on macOS frameless windows (`src/styles/_meadow.scss`: kept `.workspace-ribbon` at `position: static` with `z-index: 1` so Obsidian's `.workspace-ribbon.mod-left::before` drag strip stays anchored to the 40px titlebar).
