@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import type { TocPosition, WaitforitCompanionSettings } from "../settings";
 import type { TextAnchor } from "./anchors";
-import type { BookSource } from "./book-source";
+import type { BookSource, ChapterSection } from "./book-source";
 import { renderFootnoteMarkdown } from "./footnotes";
 import { ReaderGestureController, createReaderScope } from "./gestures";
 import { findLightboxTarget, type PaperLightbox } from "./lightbox";
@@ -65,6 +65,32 @@ export interface CreateReaderOverlaysOptions {
   togglePageMode: () => void;
 }
 
+function resolveSectionFromNode(
+  source: BookSource | null | undefined,
+  chapterIndex: number,
+  node?: Node | null
+): { section: ChapterSection | null; sectionIndex: number } {
+  if (!source) return { section: null, sectionIndex: 0 };
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  const secEl = el?.closest<HTMLElement>(".wf-book-section");
+  if (secEl) {
+    const idxRaw = secEl.dataset.wfSection;
+    if (idxRaw !== undefined) {
+      const idx = Number(idxRaw);
+      const sec = Number.isInteger(idx) ? source.getSections(chapterIndex)[idx] ?? null : null;
+      if (sec) return { section: sec, sectionIndex: idx };
+    }
+    const filePath = secEl.dataset.wfFilePath;
+    if (filePath) {
+      const sections = source.getSections(chapterIndex);
+      const idx = sections.findIndex((s) => s.sourcePath === filePath);
+      if (idx >= 0) return { section: sections[idx], sectionIndex: idx };
+    }
+  }
+  const sections = source.getSections(chapterIndex);
+  return { section: sections[0] ?? null, sectionIndex: 0 };
+}
+
 /** Builds all Book Reader overlays and binds status bar controls. */
 export function createReaderOverlaysAndActions(opts: CreateReaderOverlaysOptions): ReaderOverlaysBundle {
   const { app, plugin, viewport, stage, statusHandles, nav, gestures } = opts;
@@ -118,14 +144,17 @@ export function createReaderOverlaysAndActions(opts: CreateReaderOverlaysOptions
     plugin,
     hostEl: viewport,
     adapter: {
-      getFile: () => opts.getCurrentFile(),
+      getFile: (target?: Node | null) =>
+        resolveSectionFromNode(opts.getSource(), opts.getChapterIndex(), target).section?.file ??
+        opts.getCurrentFile(),
       getContainerEl: () => opts.getContentEl(),
       getHint: () => {
         const total = opts.getTotalPages();
         return total > 1 ? opts.getPage() / (total - 1) : 0;
       },
       resolveFootnoteLabel: (marker) => {
-        const footnotes = opts.getSource()?.getFootnotes(opts.getChapterIndex()) ?? null;
+        const { sectionIndex } = resolveSectionFromNode(opts.getSource(), opts.getChapterIndex(), marker);
+        const footnotes = opts.getSource()?.getFootnotes(opts.getChapterIndex(), sectionIndex) ?? null;
         if (!footnotes) return null;
         const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
         return Number.isFinite(num) && num >= 1 ? (footnotes.labels[num - 1] ?? null) : null;
@@ -356,8 +385,10 @@ export function openReaderFootnoteMarker(
   tocRail: BookTocRail | null,
   footnotePopover: FootnotePopover | null
 ): void {
-  const footnotes = source?.getFootnotes(chapterIndex);
-  if (!footnotes || !footnotePopover || !file) return;
+  const { section, sectionIndex } = resolveSectionFromNode(source, chapterIndex, marker);
+  const footnotes = source?.getFootnotes(chapterIndex, sectionIndex);
+  const resolvedFile = section?.file ?? file;
+  if (!footnotes || !footnotePopover || !resolvedFile) return;
   const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
   if (!Number.isFinite(num) || num < 1) return;
   const label = footnotes.labels[num - 1];
@@ -365,7 +396,7 @@ export function openReaderFootnoteMarker(
   const md = renderFootnoteMarkdown(label, footnotes.notes, footnotes.order, footnotes.labels);
   if (!md) return;
   tocRail?.close(false);
-  footnotePopover.open(marker, num, md, file.path);
+  footnotePopover.open(marker, num, md, resolvedFile.path);
 }
 
 /** Exports the open book's annotations (single note or virtual book) as a Markdown digest. */

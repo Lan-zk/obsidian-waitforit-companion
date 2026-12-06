@@ -126,7 +126,7 @@ export interface AnnotationDigestMeta {
  * annotation selection, source mutation, refresh, and jump-to-line share one flow.
  */
 export interface AnnotationHostAdapter {
-  getFile(): TFile | null;
+  getFile(target?: Node | null): TFile | null;
   getContainerEl(): HTMLElement | null;
   getHint(): number;
   resolveFootnoteLabel(marker: HTMLElement, rawMarkdown: string): string | null;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed the left ribbon's top button ("Open bookshelf") losing hover and click interaction when Meadow is enabled on macOS frameless windows (`src/styles/_meadow.scss`: kept `.workspace-ribbon` at `position: static` with `z-index: 1` so Obsidian's `.workspace-ribbon.mod-left::before` drag strip stays anchored to the 40px titlebar).
+- Packed consecutive short Markdown notes in folder/MOC virtual books into continuous multi-section chapters (`ChapterSection` + `.wf-book-section` with `break-before: column`) so two-page spreads populate both left and right columns without blank half-pages, while preserving per-file TOC, footnotes, annotations, internal links, and return-to-note targeting.
+
 ## 0.4.0
 
 - Added standalone multi-format **Bookshelf view** (`waitforit-bookshelf`): supports Markdown notes, folders, MOC collections, PDF, EPUB, and TXT files; user-defined thematic shelf categories; switchable Default / Cover / Spine views and Light wood / Dark wood / Minimal shelf styles; slide-over Book Details panel (About / Table of Contents / Edit); and responsive Desktop / iPad / Phone layouts.

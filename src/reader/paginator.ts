@@ -556,13 +556,56 @@ export class ReaderPaginator {
     this.prefetchWant = -1;
   }
 
+  private async renderChapterInto(
+    source: BookSource,
+    index: number,
+    targetEl: HTMLElement,
+    component: Component
+  ): Promise<void> {
+    const sections = source.getSections(index);
+    if (sections.length <= 1) {
+      const chapterMarkdown = source.readMarkdown(index);
+      if (source.shouldShowInlineTitle(index)) {
+        targetEl.createEl("h1", {
+          cls: "wf-reader-doc-title inline-title",
+          text: source.getChapterTitle(index),
+        });
+      }
+      await MarkdownRenderer.render(
+        this.host.app,
+        chapterMarkdown,
+        targetEl,
+        source.getSourcePath(index),
+        component
+      );
+      return;
+    }
+
+    for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+      const sec = sections[sIdx];
+      const secEl = targetEl.createEl("section", {
+        cls: "wf-book-section",
+        attr: {
+          "data-wf-section": String(sIdx),
+          "data-wf-file-path": sec.sourcePath,
+        },
+      });
+      if (sec.showInlineTitle) {
+        secEl.createEl("h1", {
+          cls: "wf-reader-doc-title inline-title",
+          text: sec.title,
+        });
+      }
+      await MarkdownRenderer.render(this.host.app, sec.markdown, secEl, sec.sourcePath, component);
+    }
+  }
+
   private async prefetchChapter(index: number): Promise<void> {
     const source = this.host.getSource();
     const split = source?.getSplit() ?? null;
     if (!source || !split || index !== this.host.getChapterIndex() + 1) return;
     this.discardPrefetch();
     const el = this.createDetachedContainer();
-    const chapterMarkdown = source.readMarkdown(index);
     const component = new Component();
     this.host.addChild(component);
     const entry: PrefetchedChapter = {
@@ -576,19 +619,7 @@ export class ReaderPaginator {
     this.prefetch = entry;
 
     try {
-      if (source.shouldShowInlineTitle(index)) {
-        el.createEl("h1", {
-          cls: "wf-reader-doc-title inline-title",
-          text: source.getChapterTitle(index),
-        });
-      }
-      await MarkdownRenderer.render(
-        this.host.app,
-        chapterMarkdown,
-        el,
-        source.getSourcePath(index),
-        component
-      );
+      await this.renderChapterInto(source, index, el, component);
     } catch {
       // Non-fatal: normal renderChapter() path handles retries cleanly.
     }
@@ -629,23 +660,10 @@ export class ReaderPaginator {
         while (prefetched.el.firstChild) content.appendChild(prefetched.el.firstChild);
         setRenderComponent(prefetched.component);
       } else {
-        const chapterMarkdown = source.readMarkdown(index);
-        if (source.shouldShowInlineTitle(index)) {
-          content.createEl("h1", {
-            cls: "wf-reader-doc-title inline-title",
-            text: source.getChapterTitle(index),
-          });
-        }
         const component = new Component();
         this.host.addChild(component);
         setRenderComponent(component);
-        await MarkdownRenderer.render(
-          this.host.app,
-          chapterMarkdown,
-          content,
-          source.getSourcePath(index),
-          component
-        );
+        await this.renderChapterInto(source, index, content, component);
         if (!isCurrentRender(component)) return false;
         component.load();
       }

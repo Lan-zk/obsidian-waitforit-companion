@@ -16,8 +16,12 @@
   overflow: hidden;
 }
 
-body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > :not(.wf-companion-scene, .workspace-drawer, .workspace-drawer-backdrop, .mobile-navbar) {
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > :not(.wf-companion-scene, .workspace-ribbon, .workspace-drawer, .workspace-drawer-backdrop, .mobile-navbar) {
   position: relative;
+  z-index: 1;
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > .workspace-ribbon {
   z-index: 1;
 }
 

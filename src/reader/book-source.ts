@@ -11,6 +11,17 @@ import {
 import { prepareFootnotes, type PreparedFootnotes } from "./footnotes";
 import { matchFenceLine, normalizeLineEndings, type FenceState } from "./markdown-utils";
 
+export interface ChapterSection {
+  file: TFile;
+  markdown: string;
+  sourcePath: string;
+  title: string;
+  showInlineTitle: boolean;
+  footnotes: PreparedFootnotes;
+  bodyLineOffset: number;
+  bodyLines: readonly string[];
+}
+
 /**
  * Abstract readable book source: decouples BookReaderView from a single Markdown TFile
  * so Phase B VirtualBookSource (folder / MOC multi-file books) plugs in seamlessly.
@@ -23,11 +34,14 @@ export interface BookSource {
   getSplit(): ChapterSplit | null;
   getChapters(): readonly string[];
   readMarkdown(chapterIdx: number): string;
+  getSections(chapterIdx: number): readonly ChapterSection[];
+  getSectionByFilePath?(chapterIdx: number, filePath: string): ChapterSection | null;
+  findChaptersForFile?(filePath: string): number[];
   resolveFile(chapterIdx: number): TFile | null;
   getSourcePath(chapterIdx: number): string;
-  getFootnotes(chapterIdx: number): PreparedFootnotes | null;
+  getFootnotes(chapterIdx: number, sectionIndex?: number): PreparedFootnotes | null;
   getBodyLineOffset(chapterIdx: number): number;
-  getBodyLines(chapterIdx: number): readonly string[];
+  getBodyLines(chapterIdx: number, filePath?: string): readonly string[];
   shouldShowInlineTitle(chapterIdx: number): boolean;
   getChapterTitle(chapterIdx: number): string;
   /** All notes backing this book, in reading order. */
@@ -84,6 +98,24 @@ export class SingleFileBookSource implements BookSource {
     return this.split?.chapters[chapterIdx] ?? "";
   }
 
+  getSections(chapterIdx: number): readonly ChapterSection[] {
+    const md = this.readMarkdown(chapterIdx);
+    if (!md && !this.split?.chapters[chapterIdx]) return [];
+    const footnotes = this.footnotes ?? prepareFootnotes("");
+    return [
+      {
+        file: this.file,
+        markdown: md,
+        sourcePath: this.file.path,
+        title: this.file.basename,
+        showInlineTitle: this.shouldShowInlineTitle(chapterIdx),
+        footnotes,
+        bodyLineOffset: this.bodyLineOffset,
+        bodyLines: this.bodyLines,
+      },
+    ];
+  }
+
   resolveFile(_chapterIdx: number): TFile {
     return this.file;
   }
@@ -92,7 +124,7 @@ export class SingleFileBookSource implements BookSource {
     return this.file.path;
   }
 
-  getFootnotes(_chapterIdx: number): PreparedFootnotes | null {
+  getFootnotes(_chapterIdx: number, _sectionIndex?: number): PreparedFootnotes | null {
     return this.footnotes;
   }
 
@@ -100,7 +132,7 @@ export class SingleFileBookSource implements BookSource {
     return this.bodyLineOffset;
   }
 
-  getBodyLines(_chapterIdx: number): readonly string[] {
+  getBodyLines(_chapterIdx: number, _filePath?: string): readonly string[] {
     return this.bodyLines;
   }
 
@@ -204,6 +236,7 @@ export class VirtualBookSource implements BookSource {
   private split: ChapterSplit | null = null;
   private files: TFile[] = [];
   private chapterFile: number[] = [];
+  private chapterSections: ChapterSection[][] = [];
   private meta: VirtualFileMeta[] = [];
 
   constructor(
@@ -257,38 +290,122 @@ export class VirtualBookSource implements BookSource {
     const chapters: string[] = [];
     const toc: TocEntry[] = [];
     const chapterFile: number[] = [];
+    const chapterSections: ChapterSection[][] = [];
     const files: TFile[] = [];
     const meta: VirtualFileMeta[] = [];
+
+    let pendingSections: ChapterSection[] = [];
+    let pendingFileIndices: number[] = [];
+    let pendingChars = 0;
+    let pendingHeadings = 0;
+
+    const flushPending = () => {
+      if (pendingSections.length === 0) return;
+      chapters.push(pendingSections.map((s) => s.markdown).join("\n\n"));
+      chapterFile.push(pendingFileIndices[0]);
+      chapterSections.push(pendingSections);
+      pendingSections = [];
+      pendingFileIndices = [];
+      pendingChars = 0;
+      pendingHeadings = 0;
+    };
 
     for (const file of await this.resolveFiles()) {
       const { body, lineOffset } = extractFrontmatter(await this.app.vault.cachedRead(file));
       if (body.trim() === "") continue;
       const footnotes = prepareFootnotes(body);
+      const bodyLines = body.split("\n");
       const split = splitChapters(footnotes.body, targets);
       const fileIdx = files.length;
-      const chapterBase = chapters.length;
-      for (const chapter of split.chapters) {
-        chapters.push(chapter);
-        chapterFile.push(fileIdx);
-      }
-      for (const entry of split.toc) {
-        toc.push({ ...entry, chapter: entry.chapter + chapterBase });
-      }
-      if (split.toc.length === 0) {
-        toc.push({
-          text: file.basename,
-          level: 1,
-          chapter: chapterBase,
-          headingInChapter: -1,
-          line: 0,
-        });
-      }
       files.push(file);
-      meta.push({ footnotes, bodyLineOffset: lineOffset, bodyLines: body.split("\n") });
+      meta.push({ footnotes, bodyLineOffset: lineOffset, bodyLines });
+
+      if (split.chapters.length === 1) {
+        const md = split.chapters[0];
+        if (pendingSections.length > 0 && pendingChars + md.length > targets.pack) {
+          flushPending();
+        }
+        const chapterIdx = chapters.length;
+        const showInlineTitle = !hasMatchingLeadingH1(md, file.basename);
+        pendingSections.push({
+          file,
+          markdown: md,
+          sourcePath: file.path,
+          title: file.basename,
+          showInlineTitle,
+          footnotes,
+          bodyLineOffset: lineOffset,
+          bodyLines,
+        });
+        pendingFileIndices.push(fileIdx);
+
+        for (const entry of split.toc) {
+          toc.push({
+            ...entry,
+            chapter: chapterIdx,
+            headingInChapter: entry.headingInChapter + pendingHeadings,
+            headingInSection: entry.headingInChapter,
+            filePath: file.path,
+          });
+        }
+        if (split.toc.length === 0) {
+          toc.push({
+            text: file.basename,
+            level: 1,
+            chapter: chapterIdx,
+            headingInChapter: -1,
+            headingInSection: -1,
+            line: 0,
+            filePath: file.path,
+          });
+        }
+        pendingChars += md.length;
+        pendingHeadings += split.toc.length;
+      } else {
+        flushPending();
+        const chapterBase = chapters.length;
+        split.chapters.forEach((chunk, cIdx) => {
+          chapters.push(chunk);
+          chapterFile.push(fileIdx);
+          chapterSections.push([
+            {
+              file,
+              markdown: chunk,
+              sourcePath: file.path,
+              title: file.basename,
+              showInlineTitle: cIdx === 0 && !hasMatchingLeadingH1(chunk, file.basename),
+              footnotes,
+              bodyLineOffset: lineOffset,
+              bodyLines,
+            },
+          ]);
+        });
+        for (const entry of split.toc) {
+          toc.push({
+            ...entry,
+            chapter: entry.chapter + chapterBase,
+            headingInSection: entry.headingInChapter,
+            filePath: file.path,
+          });
+        }
+        if (split.toc.length === 0) {
+          toc.push({
+            text: file.basename,
+            level: 1,
+            chapter: chapterBase,
+            headingInChapter: -1,
+            headingInSection: -1,
+            line: 0,
+            filePath: file.path,
+          });
+        }
+      }
     }
+    flushPending();
 
     this.files = files;
     this.chapterFile = chapterFile;
+    this.chapterSections = chapterSections;
     this.meta = meta;
     this.split = buildSplitResult(chapters, toc);
     return this.split;
@@ -306,31 +423,65 @@ export class VirtualBookSource implements BookSource {
     return this.split?.chapters[chapterIdx] ?? "";
   }
 
+  getSections(chapterIdx: number): readonly ChapterSection[] {
+    return this.chapterSections[chapterIdx] ?? [];
+  }
+
+  getSectionByFilePath(chapterIdx: number, filePath: string): ChapterSection | null {
+    return this.getSections(chapterIdx).find((s) => s.sourcePath === filePath) ?? null;
+  }
+
+  findChaptersForFile(filePath: string): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < this.chapterSections.length; i++) {
+      if (this.chapterSections[i].some((s) => s.sourcePath === filePath)) out.push(i);
+    }
+    return out;
+  }
+
   private fileIndex(chapterIdx: number): number {
     return this.chapterFile[chapterIdx] ?? 0;
   }
 
   resolveFile(chapterIdx: number): TFile | null {
-    return this.files[this.fileIndex(chapterIdx)] ?? null;
+    return this.chapterSections[chapterIdx]?.[0]?.file ?? this.files[this.fileIndex(chapterIdx)] ?? null;
   }
 
   getSourcePath(chapterIdx: number): string {
     return this.resolveFile(chapterIdx)?.path ?? this.root.path;
   }
 
-  getFootnotes(chapterIdx: number): PreparedFootnotes | null {
-    return this.meta[this.fileIndex(chapterIdx)]?.footnotes ?? null;
+  getFootnotes(chapterIdx: number, sectionIndex = 0): PreparedFootnotes | null {
+    return (
+      this.chapterSections[chapterIdx]?.[sectionIndex]?.footnotes ??
+      this.meta[this.fileIndex(chapterIdx)]?.footnotes ??
+      null
+    );
   }
 
   getBodyLineOffset(chapterIdx: number): number {
-    return this.meta[this.fileIndex(chapterIdx)]?.bodyLineOffset ?? 0;
+    return (
+      this.chapterSections[chapterIdx]?.[0]?.bodyLineOffset ??
+      this.meta[this.fileIndex(chapterIdx)]?.bodyLineOffset ??
+      0
+    );
   }
 
-  getBodyLines(chapterIdx: number): readonly string[] {
-    return this.meta[this.fileIndex(chapterIdx)]?.bodyLines ?? [];
+  getBodyLines(chapterIdx: number, filePath?: string): readonly string[] {
+    if (filePath) {
+      const sec = this.getSectionByFilePath(chapterIdx, filePath);
+      if (sec) return sec.bodyLines;
+    }
+    return (
+      this.chapterSections[chapterIdx]?.[0]?.bodyLines ??
+      this.meta[this.fileIndex(chapterIdx)]?.bodyLines ??
+      []
+    );
   }
 
   shouldShowInlineTitle(chapterIdx: number): boolean {
+    const sec = this.chapterSections[chapterIdx]?.[0];
+    if (sec) return sec.showInlineTitle;
     const fileIdx = this.fileIndex(chapterIdx);
     const file = this.files[fileIdx];
     if (!file || this.chapterFile.indexOf(fileIdx) !== chapterIdx) return false;

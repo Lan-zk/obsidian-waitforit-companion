@@ -379,7 +379,7 @@ export class AnnotationSession {
   }
 
   async openEditFootnoteForMarker(marker: HTMLElement): Promise<void> {
-    const file = this.opts.adapter.getFile();
+    const file = this.opts.adapter.getFile(marker);
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;
@@ -412,7 +412,7 @@ export class AnnotationSession {
   }
 
   async deleteFootnoteForMarker(marker: HTMLElement): Promise<void> {
-    const file = this.opts.adapter.getFile();
+    const file = this.opts.adapter.getFile(marker);
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;
@@ -427,7 +427,7 @@ export class AnnotationSession {
     sel: ExtractedSelection,
     transform: (raw: string, match: SourceRangeMatch) => string
   ): Promise<void> {
-    const file = this.opts.adapter.getFile();
+    const file = this.opts.adapter.getFile(sel.range.startContainer);
     if (!file) {
       new Notice(t("anno.readOnlyNotice"));
       return;

@@ -34,6 +34,10 @@ export interface TocEntry {
   line: number;
   /** Optional section length in source lines for rail tick weighting. */
   span?: number;
+  /** Source file path when multiple notes pack into one chapter. */
+  filePath?: string;
+  /** 0-based index of this heading within its source section. */
+  headingInSection?: number;
 }
 
 export interface ChapterSplit {

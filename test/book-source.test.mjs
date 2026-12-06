@@ -119,27 +119,33 @@ test("VirtualBookSource (MOC) merges linked notes into one book with per-chapter
   assert.equal(source.primaryFile, moc);
 
   const split = await source.load(TARGETS);
-  // Missing link, duplicate, self-link, embed, and empty note are all skipped
-  assert.equal(split.chapters.length, 2);
+  // Missing link, duplicate, self-link, embed, and empty note are all skipped;
+  // short consecutive notes pack into one continuous multi-section chapter.
+  assert.equal(split.chapters.length, 1);
   assert.deepEqual(source.getFiles().map((f) => f.path), ["Book/01 Intro.md", "Book/02 Body.md"]);
-  assert.equal(split.totalChars, split.chars[0] + split.chars[1]);
-  assert.equal(split.charsBefore[1], split.chars[0]);
 
-  // TOC headings from the second note are remapped onto the merged chapter index
-  assert.deepEqual(split.toc.map((e) => [e.text, e.chapter]), [
-    ["01 Intro", 0],
-    ["Section A", 1],
-    ["Section B", 1],
+  const sections = source.getSections(0);
+  assert.equal(sections.length, 2);
+  assert.equal(sections[0].sourcePath, "Book/01 Intro.md");
+  assert.equal(sections[1].sourcePath, "Book/02 Body.md");
+  assert.equal(sections[0].title, "01 Intro");
+  assert.equal(sections[1].title, "02 Body");
+  assert.equal(sections[0].bodyLineOffset, 3);
+  assert.deepEqual(sections[0].footnotes.labels, ["1"]);
+  assert.deepEqual(sections[1].footnotes.labels, []);
+  assert.equal(sections[0].showInlineTitle, false);
+  assert.equal(sections[1].showInlineTitle, true);
+
+  // TOC headings from both notes map onto the packed chapter with per-section provenance
+  assert.deepEqual(split.toc.map((e) => [e.text, e.chapter, e.filePath, e.headingInSection]), [
+    ["01 Intro", 0, "Book/01 Intro.md", 0],
+    ["Section A", 0, "Book/02 Body.md", 0],
+    ["Section B", 0, "Book/02 Body.md", 1],
   ]);
 
   assert.equal(source.getSourcePath(0), "Book/01 Intro.md");
-  assert.equal(source.resolveFile(1).path, "Book/02 Body.md");
-  assert.equal(source.getChapterTitle(1), "02 Body");
-  assert.equal(source.getBodyLineOffset(0), 3);
-  assert.deepEqual(source.getFootnotes(0)?.labels, ["1"]);
-  assert.deepEqual(source.getFootnotes(1)?.labels, []);
-  assert.equal(source.shouldShowInlineTitle(0), false);
-  assert.equal(source.shouldShowInlineTitle(1), true);
+  assert.equal(source.resolveFile(0).path, "Book/01 Intro.md");
+  assert.deepEqual(source.findChaptersForFile("Book/02 Body.md"), [0]);
 
   assert.equal(source.isRootFile(moc), true);
   assert.equal(source.isRootFile(mdFile("Book/02 Body.md")), false);
@@ -165,8 +171,16 @@ test("VirtualBookSource (folder) orders notes by order frontmatter then natural 
   const split = await source.load(TARGETS);
   // 01 Intro has `order: 1`; the rest fall back to natural order (02 before 10)
   assert.deepEqual(source.getFiles().map((f) => f.basename), ["01 Intro", "02 Body", "10 End"]);
-  assert.equal(split.chapters.length, 3);
-  assert.equal(source.getSourcePath(2), "Book/10 End.md");
+  assert.equal(split.chapters.length, 1);
+  assert.deepEqual(
+    source.getSections(0).map((s) => s.sourcePath),
+    ["Book/01 Intro.md", "Book/02 Body.md", "Book/10 End.md"]
+  );
+
+  // When combined notes exceed targets.pack, VirtualBookSource splits into multiple chapters
+  const smallSplit = await source.load({ split: 160, pack: 80, chunk: 60 });
+  assert.ok(smallSplit.chapters.length >= 2);
+  assert.deepEqual(source.findChaptersForFile("Book/10 End.md"), [smallSplit.chapters.length - 1]);
 
   assert.deepEqual(
     sortFolderChapters([{ path: "a/2.md" }, { path: "a/10.md" }, { path: "a/1.md" }], () => null).map(

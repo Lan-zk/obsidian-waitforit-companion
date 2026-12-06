@@ -155,6 +155,14 @@ body.e-ink .wf-reader-content {
   margin-top: 0;
 }
 
+.wf-book-section + .wf-book-section {
+  break-before: column;
+}
+
+.wf-book-section > :first-child {
+  margin-top: 0;
+}
+
 :where(.wf-reader-doc-title) {
   font-family: var(--inline-title-font, var(--font-text-theme, inherit));
   font-size: var(--inline-title-size, 2.05em);

@@ -83,8 +83,12 @@ body.wf-custom-prose-font {
   overflow: hidden;
 }
 
-body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > :not(.wf-companion-scene, .workspace-drawer, .workspace-drawer-backdrop, .mobile-navbar) {
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > :not(.wf-companion-scene, .workspace-ribbon, .workspace-drawer, .workspace-drawer-backdrop, .mobile-navbar) {
   position: relative;
+  z-index: 1;
+}
+
+body.wf-companion-meadow:not(.e-ink, .wf-no-veil) .workspace > .workspace-ribbon {
   z-index: 1;
 }
 
@@ -341,6 +345,14 @@ body.e-ink .wf-reader-content {
   }
 }
 :where(.wf-reader-content) > :first-child {
+  margin-top: 0;
+}
+
+.wf-book-section + .wf-book-section {
+  break-before: column;
+}
+
+.wf-book-section > :first-child {
   margin-top: 0;
 }
 

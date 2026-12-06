@@ -507,18 +507,47 @@ export class ReaderNavigation {
     );
   }
 
-  private headingEls(): HTMLElement[] {
-    const content = this.host.getContentEl();
-    if (!content) return [];
-    return Array.from(content.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")).filter(
+  private headingEls(root?: HTMLElement | null): HTMLElement[] {
+    const scope = root ?? this.host.getContentEl();
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")).filter(
       (el) =>
         !el.classList.contains("wf-reader-doc-title") &&
         !el.closest(".markdown-embed, blockquote, .callout")
     );
   }
 
-  resolveHeadingEl(index: number, text: string): HTMLElement | null {
-    const els = this.headingEls();
+  private findSectionEl(filePath: string): HTMLElement | null {
+    const content = this.host.getContentEl();
+    if (!content) return null;
+    for (const sec of Array.from(content.querySelectorAll<HTMLElement>(".wf-book-section"))) {
+      if (sec.dataset.wfFilePath === filePath) return sec;
+    }
+    return null;
+  }
+
+  private getActiveVisibleSection(): HTMLElement | null {
+    const content = this.host.getContentEl();
+    const stage = content?.parentElement ?? null;
+    if (!content || !stage) return null;
+    const sections = Array.from(content.querySelectorAll<HTMLElement>(".wf-book-section"));
+    if (sections.length === 0) return null;
+    const stageRect = stage.getBoundingClientRect();
+    let best: HTMLElement | null = null;
+    let bestOverlap = -1;
+    for (const sec of sections) {
+      const rect = sec.getBoundingClientRect();
+      const overlap = Math.min(rect.right, stageRect.right) - Math.max(rect.left, stageRect.left);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = sec;
+      }
+    }
+    return bestOverlap > 0 ? best : sections[0];
+  }
+
+  resolveHeadingEl(index: number, text: string, root?: HTMLElement | null): HTMLElement | null {
+    const els = this.headingEls(root);
     if (els.length === 0) return null;
     const want = normalizeHeading(text);
     if (want) {
@@ -537,6 +566,20 @@ export class ReaderNavigation {
     return els[index] ?? null;
   }
 
+  private resolveTocEntryEl(entry: TocEntry): HTMLElement | null {
+    if (entry.filePath) {
+      const sec = this.findSectionEl(entry.filePath);
+      if (sec) {
+        const secIdx = entry.headingInSection ?? entry.headingInChapter;
+        if (secIdx < 0) {
+          return sec.querySelector<HTMLElement>(".wf-reader-doc-title") ?? sec;
+        }
+        return this.resolveHeadingEl(secIdx, entry.text, sec);
+      }
+    }
+    return this.resolveHeadingEl(entry.headingInChapter, entry.text);
+  }
+
   indexHeadingPages(): void {
     this.headingPages = [];
     const split = this.host.getSplit();
@@ -550,13 +593,12 @@ export class ReaderNavigation {
     if (mine.length === 0) return;
 
     const els = this.headingEls();
-    if (els.length === 0) return;
-
-    const exact = els.length === mine.length;
+    const hasPackedSections = Boolean(content.querySelector(".wf-book-section"));
+    const exact = !hasPackedSections && els.length === mine.length && els.length > 0;
     const indexed: HeadingPageEntry[] = [];
     mine.forEach((tocIndex, k) => {
       const entry = split.toc[tocIndex];
-      const el = exact ? els[k] : this.resolveHeadingEl(entry.headingInChapter, entry.text);
+      const el = exact ? els[k] : this.resolveTocEntryEl(entry);
       if (el) {
         indexed.push({ page: this.pageOfRect(el.getBoundingClientRect()), tocIndex });
       }
@@ -602,7 +644,7 @@ export class ReaderNavigation {
     const cached = this.tocPreviewCache.get(index);
     if (cached) return cached;
 
-    const bodyLines = this.host.getSource()?.getBodyLines(entry.chapter) ?? [];
+    const bodyLines = this.host.getSource()?.getBodyLines(entry.chapter, entry.filePath) ?? [];
     const title = entry.text.trim() || t("reader.tocUntitled");
     const extracted = extractSectionExcerpt(
       (n) => (n >= 0 && n < bodyLines.length ? bodyLines[n] : undefined),
@@ -848,7 +890,11 @@ export class ReaderNavigation {
 
   handleInternalLinkClick(linkEl: HTMLAnchorElement, event: MouseEvent): void {
     const chapterIndex = this.host.getChapterIndex();
-    const file = this.host.getSource()?.resolveFile(chapterIndex);
+    const source = this.host.getSource();
+    const secPath = linkEl.closest<HTMLElement>(".wf-book-section")?.dataset.wfFilePath;
+    const file =
+      (secPath ? source?.getSectionByFilePath?.(chapterIndex, secPath)?.file : null) ??
+      source?.resolveFile(chapterIndex);
     if (!file) return;
     const linktext = linkEl.getAttribute("data-href") ?? linkEl.getAttribute("href") ?? "";
     if (!linktext) return;
@@ -929,7 +975,7 @@ export class ReaderNavigation {
   goToTocEntry(entry: TocEntry): void {
     if (!this.host.getSplit()) return;
     if (entry.chapter === this.host.getChapterIndex()) {
-      const el = this.resolveHeadingEl(entry.headingInChapter, entry.text);
+      const el = this.resolveTocEntryEl(entry);
       if (el) this.goTo(this.pageOfRect(el.getBoundingClientRect()));
       return;
     }
@@ -948,9 +994,11 @@ export class ReaderNavigation {
 
     let targetChapter = this.host.getChapterIndex();
     if (filePath) {
-      const matching: number[] = [];
-      for (let i = 0; i < split.chapters.length; i++) {
-        if (source.resolveFile(i)?.path === filePath) matching.push(i);
+      const matching = source.findChaptersForFile?.(filePath) ?? [];
+      if (matching.length === 0) {
+        for (let i = 0; i < split.chapters.length; i++) {
+          if (source.resolveFile(i)?.path === filePath) matching.push(i);
+        }
       }
       if (matching.length === 1) {
         targetChapter = matching[0];
@@ -1072,18 +1120,24 @@ export class ReaderNavigation {
   resolveLeaveTarget(): { file: TFile; line: number } | null {
     const source = this.host.getSource();
     const chapterIndex = this.host.getChapterIndex();
-    const file = source?.resolveFile(chapterIndex);
+    const visibleSecEl = this.getActiveVisibleSection();
+    const visibleSecPath = visibleSecEl?.dataset.wfFilePath;
+    const section = visibleSecPath ? source?.getSectionByFilePath?.(chapterIndex, visibleSecPath) ?? null : null;
+    const file = section?.file ?? source?.resolveFile(chapterIndex);
     if (!source || !file) return null;
 
     const anchor = this.readingAnchor ?? this.captureAnchor();
     const tocIdx = this.currentTocIndex();
     const split = this.host.getSplit();
-    const fallbackBodyLine = tocIdx >= 0 && split ? split.toc[tocIdx].line : 0;
-    const bodyLines = source.getBodyLines(chapterIndex);
+    const tocEntry = tocIdx >= 0 && split ? split.toc[tocIdx] : null;
+    const fallbackBodyLine =
+      tocEntry && (!tocEntry.filePath || tocEntry.filePath === file.path) ? tocEntry.line : 0;
+    const bodyLines = section?.bodyLines ?? source.getBodyLines(chapterIndex, file.path);
+    const bodyLineOffset = section?.bodyLineOffset ?? source.getBodyLineOffset(chapterIndex);
     const bodyLine = findSourceLineForAnchor(bodyLines as string[], anchor, fallbackBodyLine);
     return {
       file,
-      line: source.getBodyLineOffset(chapterIndex) + bodyLine,
+      line: bodyLineOffset + bodyLine,
     };
   }
 
