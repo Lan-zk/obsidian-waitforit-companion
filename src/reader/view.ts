@@ -12,31 +12,34 @@ import type WaitforitCompanionPlugin from "../main";
 import type { TextAnchor } from "./anchors";
 import { SingleFileBookSource, type BookSource } from "./book-source";
 import { adaptiveChapterTargets } from "./chapters";
-import { renderFootnoteMarkdown } from "./footnotes";
-import { ReaderGestureController, createReaderScope } from "./gestures";
+import type { ReaderGestureController } from "./gestures";
 import {
-  ReaderNavigation,
+  type ReaderNavigation,
   createReaderStatusBar,
-  updateReaderStatusBar,
   type ReaderStatusHandles,
 } from "./navigation";
-import {
+import type {
   BookTocRail,
   FootnotePopover,
   ReaderAppearancePopover,
   SearchOverlay,
-  countReadableWords,
-  renderBookColophon,
 } from "./overlays";
-import { extractAnnotationsIndex } from "./annotations";
-import { exportAnnotationsDigest, exportBookDigest } from "./digest-export";
 import { exportEditorialHtmlBook } from "../export/html-book";
 import { PageTurnController } from "./page-turn";
-import { ReaderPaginator } from "./paginator";
-import { AnnotationSession } from "./reading-annotations";
+import type { ReaderPaginator } from "./paginator";
+import type { AnnotationSession } from "./reading-annotations";
 import { clearSearchHighlights } from "./search";
-import { findLightboxTarget, PaperLightbox } from "./lightbox";
-import { extractMentionExcerpt } from "./backlinks";
+import { PaperLightbox } from "./lightbox";
+import {
+  applyReaderVisualSettings,
+  createReaderControllers,
+  createReaderOverlaysAndActions,
+  exportReaderDigest,
+  mountReaderEndOfBookSections,
+  openReaderFootnoteMarker,
+  registerReaderWorkspaceEvents,
+  syncReaderStatusWidgets,
+} from "./view-overlays";
 
 export const BOOK_READER_VIEW_TYPE = "waitforit-book-reader";
 const FILE_RELOAD_DEBOUNCE_MS = 300;
@@ -63,6 +66,8 @@ export class BookReaderView extends ItemView {
   private content: HTMLElement | null = null;
   private statusHandles: ReaderStatusHandles | null = null;
   private annotationActionBtn: HTMLElement | null = null;
+  private drawerActionBtn: HTMLElement | null = null;
+  private renderGen = 0;
 
   private tocRail: BookTocRail | null = null;
   private footnotePopover: FootnotePopover | null = null;
@@ -87,98 +92,37 @@ export class BookReaderView extends ItemView {
     private readonly plugin: WaitforitCompanionPlugin
   ) {
     super(leaf);
-
-    const shared = {
+    const ctrls = createReaderControllers({
       app: this.app,
       plugin: this.plugin,
       containerEl: this.containerEl,
-      isDesktop: Platform.isDesktop,
       addChild: <T extends Component>(c: T) => this.addChild(c),
       removeChild: <T extends Component>(c: T) => this.removeChild(c),
-      registerDomEvent: <K extends keyof HTMLElementEventMap>(
-        el: HTMLElement,
-        type: K,
-        cb: (ev: HTMLElementEventMap[K]) => unknown,
-        opts?: boolean | AddEventListenerOptions
-      ) => this.registerDomEvent(el, type, cb, opts),
-      getSource: () => this.source,
-      getSplit: () => this.source?.getSplit() ?? null,
-      getChapterIndex: () => this.chapterIndex,
-      getPage: () => this.page,
-      setPage: (p: number) => (this.page = p),
-      getTotalPages: () => this.totalPages,
-      setTotalPages: (total: number) => (this.totalPages = total),
-      getPageStride: () => this.paginator.pageStride,
-      isMeasured: () => this.measured,
-      getMeasured: () => this.measured,
-      setMeasured: (m: boolean) => (this.measured = m),
-      getViewportEl: () => this.viewport,
-      getStageEl: () => this.stage,
-      getContentEl: () => this.content,
+      registerDomEvent: <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, cb: (ev: HTMLElementEventMap[K]) => unknown, opts?: boolean | AddEventListenerOptions) =>
+        this.registerDomEvent(el, type, cb, opts),
+      getSource: () => this.source, getChapterIndex: () => this.chapterIndex,
+      getPage: () => this.page, setPage: (p) => (this.page = p),
+      getTotalPages: () => this.totalPages, setTotalPages: (total) => (this.totalPages = total),
+      isMeasured: () => this.measured, setMeasured: (m) => (this.measured = m),
+      getViewportEl: () => this.viewport, getStageEl: () => this.stage, getContentEl: () => this.content,
       getLayoutToggleBtn: () => this.statusHandles?.layoutToggleBtn ?? null,
-      getPageTurn: () => this.pageTurn,
-      getTocRail: () => this.tocRail,
-      getFootnotePopover: () => this.footnotePopover,
-      getAppearancePopover: () => this.appearancePopover,
-      getSearchOverlay: () => this.searchOverlay,
-      getLightbox: () => this.lightbox,
-      tryOpenLightbox: (target: EventTarget | null) => {
-        const media = findLightboxTarget(target);
-        if (!media) return false;
-        this.lightbox.openTarget(media, this.viewport);
-        return true;
-      },
+      getPageTurn: () => this.pageTurn, getTocRail: () => this.tocRail,
+      getFootnotePopover: () => this.footnotePopover, getAppearancePopover: () => this.appearancePopover,
+      getSearchOverlay: () => this.searchOverlay, getLightbox: () => this.lightbox,
       getAnnotationSession: () => this.annotationSession,
-      getPaginator: () => this.paginator,
-      getNavigation: () => this.nav,
-      openFile: (file: TFile, opts?: Parameters<BookReaderView["openFile"]>[1]) => this.openFile(file, opts),
-      openBookSource: (src: BookSource, opts?: Parameters<BookReaderView["openBookSource"]>[1]) =>
-        this.openBookSource(src, opts),
-      renderChapter: (index: number, options?: Parameters<BookReaderView["renderChapter"]>[1]) =>
-        this.renderChapter(index, options),
-      applyTransform: (instant?: boolean, dir?: number, prev?: number, preserve?: boolean, skip?: boolean) =>
-        this.paginator.applyTransform(instant, dir, prev, preserve, skip),
-      schedulePrefetch: () => this.paginator.schedulePrefetch(),
-      dismissTurnPopovers: () => this.dismissTurnPopovers(),
-      updateStatus: () => this.updateStatus(),
-      applyVisualSettings: () => this.applyVisualSettings(),
-      refresh: () => this.refresh(),
-      openSearch: () => this.openSearch(),
-      toggleToc: () => this.toggleToc(),
-      goTo: (p: number, instant?: boolean, skip?: boolean) => this.nav.goTo(p, instant, skip),
-      goNext: (instant?: boolean) => this.nav.goNext(instant),
-      goPrevious: (instant?: boolean) => this.nav.goPrevious(instant),
-      stepChapter: (direction: -1 | 1) => this.nav.stepChapter(direction),
-      goHistoryBack: () => this.goHistoryBack(),
-      goHistoryForward: () => this.goHistoryForward(),
-      leaveReader: () => this.leaveReader(),
-      commitInteractiveCurlPage: (p: number) => this.nav.commitInteractiveCurlPage(p),
-      openFootnoteMarker: (m: HTMLElement) => this.openFootnoteMarker(m),
-      handleInternalLinkClick: (linkEl: HTMLAnchorElement, evt: MouseEvent) =>
-        this.nav.handleInternalLinkClick(linkEl, evt),
-      isAtBookStart: () => this.chapterIndex === 0 && this.page === 0,
-      isAtBookEnd: () => {
-        const split = this.source?.getSplit();
-        return Boolean(split) && this.chapterIndex >= split!.chapters.length - 1 && this.page >= this.totalPages - 1;
-      },
-      onMeasureCompleted: () => {
-        const split = this.source?.getSplit();
-        if (split) this.tocRail?.setEntries(split.toc, this.nav.currentTocIndex());
-        this.updateStatus();
-        this.footnotePopover?.reposition();
-        const colPages = this.content?.querySelector<HTMLElement>(".wf-reader-colophon-pages");
-        if (colPages) {
-          const isSpread = Boolean(this.stage?.classList.contains("wf-two"));
-          const count = isSpread ? this.totalPages * 2 : this.totalPages;
-          colPages.setText(t("reader.colophonPages", { n: count }));
-        }
-      },
-    };
-
-    this.nav = new ReaderNavigation(shared);
-    this.paginator = new ReaderPaginator(shared);
-    this.gestures = new ReaderGestureController(shared);
-    this.scope = createReaderScope(this.app.scope, () => this.containerEl.doc, shared);
+      openFile: (file, opts) => this.openFile(file, opts),
+      openBookSource: (src, opts) => this.openBookSource(src, opts),
+      renderChapter: (index, options) => this.renderChapter(index, options),
+      dismissTurnPopovers: () => this.dismissTurnPopovers(), updateStatus: () => this.updateStatus(),
+      applyVisualSettings: () => this.applyVisualSettings(), refresh: () => this.refresh(),
+      openSearch: () => this.openSearch(), toggleToc: () => this.toggleToc(),
+      goHistoryBack: () => this.goHistoryBack(), goHistoryForward: () => this.goHistoryForward(),
+      leaveReader: () => this.leaveReader(), openFootnoteMarker: (m) => this.openFootnoteMarker(m),
+    });
+    this.nav = ctrls.nav;
+    this.paginator = ctrls.paginator;
+    this.gestures = ctrls.gestures;
+    this.scope = ctrls.scope;
   }
 
   private get currentFile(): TFile | null {
@@ -232,7 +176,10 @@ export class BookReaderView extends ItemView {
       this.annotationSession?.toggleToolbarExpanded();
     });
     this.annotationActionBtn.classList.add("wf-annotation-action");
-    this.addAction("notebook-text", t("action.annotationsDrawer"), () => this.toggleAnnotationDrawer());
+    this.drawerActionBtn = this.addAction("notebook-text", t("action.annotationsDrawer"), () =>
+      this.toggleAnnotationDrawer()
+    );
+    this.drawerActionBtn.classList.add("wf-annotation-action");
     this.addAction("search", t("action.searchInBook"), () => this.toggleSearch());
     this.addAction("file-text", t("action.returnToNote"), () => void this.leaveReader());
 
@@ -247,131 +194,42 @@ export class BookReaderView extends ItemView {
     this.statusHandles = statusHandles;
     this.pageTurn = new PageTurnController();
 
-    this.tocRail = new BookTocRail(
-      viewport,
-      (entry) => this.nav.goToTocEntry(entry),
-      (refocus) => refocus && this.viewport?.focus(),
-      (entry, index) => this.nav.getTocPreview(entry, index),
-      {
-        onSelectBookmark: (id) => {
-          const bm = this.nav.getBookmarks().find((b) => b.id === id);
-          if (bm) void this.nav.jumpToBookmark(bm);
-        },
-        onDeleteBookmark: (id) => {
-          if (!this.source) return;
-          this.plugin.deleteBookBookmark(this.source.id, id, true);
-          this.updateStatus();
-        },
-      }
-    );
-    this.footnotePopover = new FootnotePopover(
-      this.app,
-      this,
-      viewport,
-      (marker) => this.openFootnoteMarker(marker),
-      (refocus) => refocus && this.viewport?.focus(),
-      (linkEl, event) => this.nav.handleInternalLinkClick(linkEl, event),
-      (marker) => void this.annotationSession?.openEditFootnoteForMarker(marker)
-    );
-    this.appearancePopover = new ReaderAppearancePopover(
-      viewport,
-      () => this.plugin.settings,
-      (key, value) => {
-        this.plugin.settings[key] = value;
-        void this.plugin.saveSettings();
-        this.plugin.syncBookReader();
-      },
-      (refocus) => {
-        this.updateAppearanceBtnState();
-        if (refocus) this.viewport?.focus();
-      }
-    );
-    this.annotationSession = new AnnotationSession({
-      plugin: this.plugin,
-      hostEl: viewport,
-      adapter: {
-        getFile: () => this.currentFile,
-        getContainerEl: () => this.content,
-        getHint: () => this.nav.globalProgress(),
-        resolveFootnoteLabel: (marker) => {
-          const footnotes = this.source?.getFootnotes(this.chapterIndex) ?? null;
-          if (!footnotes) return null;
-          const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
-          return Number.isFinite(num) && num >= 1 ? (footnotes.labels[num - 1] ?? null) : null;
-        },
-        beforeMutation: () => this.nav.retainLayoutAnchor(),
-        refreshAfterMutation: async () => {
-          this.clearModifyTimer();
-          await this.reloadModifiedFile();
-        },
-        scrollToLine: async (line, anchor) => {
-          if (!this.source) return;
-          const ratio = anchor?.hint ?? null;
-          await this.openBookSource(this.source, { pageRatio: ratio, anchor: anchor ?? null });
-          void line;
-        },
-        focus: () => this.viewport?.focus(),
-        onToolbarStateChange: (active, enabled) => this.syncAnnotationActionState(active, enabled),
-      },
-      getFiles: () => this.source?.getFiles() ?? [],
-      exportDigest: () => this.exportDigest(),
+    const overlays = createReaderOverlaysAndActions({
+      app: this.app, plugin: this.plugin, component: this, viewport, stage, statusHandles,
+      nav: this.nav, gestures: this.gestures,
+      getSource: () => this.source, getCurrentFile: () => this.currentFile,
+      getContentEl: () => this.content, getChapterIndex: () => this.chapterIndex,
+      getPage: () => this.page, getTotalPages: () => this.totalPages,
+      registerDomEvent: (el, type, cb, opts) => this.registerDomEvent(el, type, cb, opts),
+      openFootnoteMarker: (marker) => this.openFootnoteMarker(marker),
+      clearModifyTimer: () => this.clearModifyTimer(), reloadModifiedFile: () => this.reloadModifiedFile(),
+      syncAnnotationActionState: (active, enabled) => this.syncAnnotationActionState(active, enabled),
+      exportDigest: () => this.exportDigest(), updateStatus: () => this.updateStatus(),
+      updateAppearanceBtnState: () => this.updateAppearanceBtnState(),
+      goHistoryBack: () => this.goHistoryBack(), toggleBookmark: () => this.toggleBookmark(),
+      toggleAppearancePopover: () => this.toggleAppearancePopover(),
+      toggleToc: () => this.toggleToc(), togglePageMode: () => this.togglePageMode(),
     });
-    this.syncAnnotationActionState(this.annotationSession.isToolbarActive(), this.annotationSession.isEnabled());
-
-    this.searchOverlay = new SearchOverlay(
-      viewport,
-      (q) => this.nav.searchBook(q),
-      (hit) => this.nav.goToSearchHit(hit),
-      () => {
-        this.nav.clearSearchTarget();
-        if (this.content) clearSearchHighlights(this.content);
-      },
-      (refocus) => {
-        this.viewport?.classList.remove("wf-search-open");
-        this.gestures.noteOverlayDismissed();
-        if (refocus) this.viewport?.focus();
-      },
-      () => this.nav.globalProgress()
-    );
-
-    this.registerDomEvent(statusHandles.backBtn, "click", (e) => (e.stopPropagation(), void this.goHistoryBack()));
-    this.registerDomEvent(statusHandles.prevBtn, "click", (e) => (e.stopPropagation(), void this.nav.goPrevious()));
-    this.registerDomEvent(statusHandles.nextBtn, "click", (e) => (e.stopPropagation(), void this.nav.goNext()));
-    this.registerDomEvent(statusHandles.bookmarkBtn, "click", (e) => (e.stopPropagation(), this.toggleBookmark()));
-    this.registerDomEvent(statusHandles.aaBtn, "click", (e) => (e.stopPropagation(), this.toggleAppearancePopover()));
-    this.registerDomEvent(statusHandles.tocBtn, "click", (e) => (e.stopPropagation(), this.toggleToc()));
-    this.registerDomEvent(statusHandles.layoutToggleBtn, "click", (e) => (e.stopPropagation(), this.togglePageMode()));
-    this.attachScrubberEvents(statusHandles);
-    this.registerDomEvent(stage, "scroll", () => {
-      if (stage.scrollLeft !== 0) stage.scrollLeft = 0;
-      if (stage.scrollTop !== 0) stage.scrollTop = 0;
-    });
+    this.tocRail = overlays.tocRail;
+    this.footnotePopover = overlays.footnotePopover;
+    this.appearancePopover = overlays.appearancePopover;
+    this.annotationSession = overlays.annotationSession;
+    this.searchOverlay = overlays.searchOverlay;
     this.gestures.attach(viewport);
 
-    this.registerEvent(this.app.workspace.on("css-change", () => (this.nav.retainLayoutAnchor(), this.paginator.invalidateLayoutKey(), this.paginator.requestMeasure())));
-    this.registerEvent(this.app.vault.on("modify", (f) => this.source?.matchesFile(f) && this.scheduleLiveReload()));
-    this.registerEvent(this.app.vault.on("rename", (f, oldPath) => {
-      if (!(f instanceof TFile) || !this.source?.matchesFile(f)) return;
-      if (!this.source.isRootFile(f)) {
-        this.scheduleLiveReload();
-        return;
-      }
-      if (oldPath) this.plugin.renameReadingPosition(oldPath, f.path);
-      const titleEl = this.content?.querySelector<HTMLElement>(".wf-reader-doc-title");
-      if (titleEl) titleEl.setText(f.basename);
-      (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
-      this.updateStatus();
-      this.app.workspace.requestSaveLayout();
-    }));
-    this.registerEvent(this.app.vault.on("delete", (f) => {
-      if (!this.source?.matchesFile(f)) return;
-      if (!this.source.isRootFile(f)) {
-        this.scheduleLiveReload();
-        return;
-      }
-      this.source = null;
-      this.leaf.detach();
-    }));
+    registerReaderWorkspaceEvents({
+      app: this.app,
+      plugin: this.plugin,
+      leaf: this.leaf,
+      registerEvent: (ref) => this.registerEvent(ref),
+      nav: this.nav,
+      paginator: this.paginator,
+      getSource: () => this.source,
+      clearSource: () => (this.source = null),
+      getContentEl: () => this.content,
+      scheduleLiveReload: () => this.scheduleLiveReload(),
+      updateStatus: () => this.updateStatus(),
+    });
 
     this.bindWindow(this.containerEl.win);
     this.register(this.containerEl.onWindowMigrated((win) => (this.bindWindow(win), this.nav.retainLayoutAnchor(), this.paginator.invalidateLayoutKey(), this.paginator.requestMeasure())));
@@ -436,11 +294,11 @@ export class BookReaderView extends ItemView {
       if (this.source) this.nav.persistCurrentReadingPosition(true);
       this.nav.resetReadingPace();
       this.gestures.reset();
-      this.paginator.discardPrefetch();
-      this.paginator.clearChapterCache();
       this.searchOverlay?.resetPosition();
       this.searchOverlay?.close(false);
     }
+    this.paginator.discardPrefetch();
+    this.paginator.clearChapterCache();
     this.tocRail?.close(false);
     this.footnotePopover?.close(false);
 
@@ -461,6 +319,7 @@ export class BookReaderView extends ItemView {
 
     const targetChapter = this.nav.planInitialChapter(split, saved, opts);
     await this.renderChapter(targetChapter, { stashCurrent: false });
+    void this.annotationSession?.refreshDrawerIfOpen();
   }
 
   /** Re-reads settings that affect typography or animation and re-measures preserving spot. */
@@ -479,6 +338,11 @@ export class BookReaderView extends ItemView {
 
   /** Toggles the Annotations Index Drawer in this book reader pane. */
   toggleAnnotationDrawer(): void {
+    this.footnotePopover?.close(false);
+    this.appearancePopover?.close(false);
+    this.updateAppearanceBtnState();
+    this.searchOverlay?.close(false);
+    this.tocRail?.close(false);
     this.annotationSession?.toggleDrawer();
   }
 
@@ -493,6 +357,7 @@ export class BookReaderView extends ItemView {
     this.footnotePopover?.close(false);
     this.searchOverlay?.close(false);
     this.tocRail?.close(false);
+    this.annotationSession?.closeDrawer(false);
     this.appearancePopover.toggle();
     this.updateAppearanceBtnState();
   }
@@ -503,71 +368,6 @@ export class BookReaderView extends ItemView {
     const open = this.appearancePopover.isOpen();
     btn.classList.toggle("is-active", open);
     btn.setAttribute("aria-pressed", open ? "true" : "false");
-  }
-
-  private attachScrubberEvents(handles: NonNullable<typeof this.statusHandles>): void {
-    let scrubbing = false;
-    let activeRatio = 0;
-
-    const computeRatio = (clientX: number): number => {
-      const rect = handles.scrubberEl.getBoundingClientRect();
-      if (!(rect.width > 0)) return 0;
-      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    };
-
-    const updateScrubUi = (ratio: number) => {
-      activeRatio = ratio;
-      const preview = this.nav.previewGlobalRatio(ratio);
-      handles.scrubberEl.setCssProps({
-        "--wf-scrub-pct": `${(ratio * 100).toFixed(2)}%`,
-      });
-      handles.scrubPreviewEl.setText(`${preview.pct}% · ${preview.label}`);
-      handles.scrubPreviewEl.hidden = false;
-    };
-
-    this.registerDomEvent(handles.scrubberEl, "pointerdown", (e: PointerEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
-      scrubbing = true;
-      handles.scrubberEl.classList.add("is-scrubbing");
-      try {
-        handles.scrubberEl.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture failure on synthetic pointers
-      }
-      updateScrubUi(computeRatio(e.clientX));
-    });
-
-    this.registerDomEvent(handles.scrubberEl, "pointermove", (e: PointerEvent) => {
-      if (!scrubbing) return;
-      e.stopPropagation();
-      updateScrubUi(computeRatio(e.clientX));
-    });
-
-    const endScrub = (commit: boolean, e: PointerEvent) => {
-      if (!scrubbing) return;
-      scrubbing = false;
-      handles.scrubberEl.classList.remove("is-scrubbing");
-      handles.scrubPreviewEl.hidden = true;
-      try {
-        handles.scrubberEl.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
-      if (commit) {
-        void this.nav.goToGlobalRatio(activeRatio);
-      } else {
-        this.updateStatus();
-      }
-    };
-
-    this.registerDomEvent(handles.scrubberEl, "pointerup", (e: PointerEvent) => {
-      e.stopPropagation();
-      endScrub(true, e);
-    });
-    this.registerDomEvent(handles.scrubberEl, "pointercancel", (e: PointerEvent) => {
-      endScrub(false, e);
-    });
   }
 
   getActiveFile(): TFile | null {
@@ -588,10 +388,14 @@ export class BookReaderView extends ItemView {
   }
 
   private syncAnnotationActionState(active: boolean, enabled: boolean): void {
-    if (!this.annotationActionBtn) return;
-    this.annotationActionBtn.hidden = !enabled;
-    this.annotationActionBtn.classList.toggle("is-active", enabled && active);
-    this.annotationActionBtn.setAttribute("aria-pressed", enabled && active ? "true" : "false");
+    if (this.annotationActionBtn) {
+      this.annotationActionBtn.hidden = !enabled;
+      this.annotationActionBtn.classList.toggle("is-active", enabled && active);
+      this.annotationActionBtn.setAttribute("aria-pressed", enabled && active ? "true" : "false");
+    }
+    if (this.drawerActionBtn) {
+      this.drawerActionBtn.hidden = !enabled;
+    }
   }
 
   /** Switches between single-page book and two-page spread while keeping the current anchor. */
@@ -603,13 +407,14 @@ export class BookReaderView extends ItemView {
     this.refresh();
   }
 
-  /** Toggles the left-edge / modal Table of Contents drawer. */
+  /** Toggles the edge / modal Table of Contents drawer. */
   toggleToc(): void {
-    if (!this.tocRail || !this.source?.getSplit()) return;
+    if (this.plugin.settings.tocPosition === "hidden" || !this.tocRail || !this.source?.getSplit()) return;
     this.footnotePopover?.close(false);
     this.appearancePopover?.close(false);
     this.updateAppearanceBtnState();
     this.searchOverlay?.close(false);
+    this.annotationSession?.closeDrawer(false);
     this.tocRail.toggleModal();
   }
 
@@ -625,18 +430,14 @@ export class BookReaderView extends ItemView {
     this.tocRail?.close(false);
     this.footnotePopover?.close(false);
     this.appearancePopover?.close(false);
+    this.annotationSession?.closeDrawer(false);
     this.updateAppearanceBtnState();
     this.viewport?.classList.add("wf-search-open");
     this.searchOverlay.open();
   }
 
   private applyVisualSettings(): void {
-    if (!this.viewport) return;
-    const style = this.plugin.settings.bookPageStyle;
-    this.viewport.classList.toggle("wf-no-anim", !this.plugin.settings.bookAnimate);
-    this.viewport.classList.toggle("wf-style-curl", style === "curl");
-    this.viewport.classList.toggle("wf-style-cover", style === "cover");
-    this.viewport.setCssProps({ "--wf-book-font-scale": String(this.plugin.settings.bookFontScale) });
+    applyReaderVisualSettings(this.viewport, this.plugin.settings);
   }
 
   private dismissTurnPopovers(): void {
@@ -675,6 +476,7 @@ export class BookReaderView extends ItemView {
     this.nav.resetChapterState(landAtEnd);
     this.paginator.resetForNewChapter();
 
+    const gen = ++this.renderGen;
     const ready = await this.paginator.mountChapterContent(
       source,
       index,
@@ -685,89 +487,23 @@ export class BookReaderView extends ItemView {
         this.renderComponent = c;
       }
     );
-    if (!ready) return;
+    if (!ready || gen !== this.renderGen) return;
 
     if (index === split.chapters.length - 1) {
-      await this.appendBookColophon(source, split.totalChars);
+      await mountReaderEndOfBookSections({
+        app: this.app, plugin: this.plugin, contentEl: this.content, source,
+        totalChars: split.totalChars, estimatedPages: this.totalPages,
+        isStale: () => gen !== this.renderGen || !this.content,
+        onExportDigest: () => this.exportDigest(),
+        onOpenMention: (file) => (this.nav.pushHistoryCheckpoint(), void this.openFile(file)),
+        onExitReader: () => void this.leaveReader(),
+      });
+      if (gen !== this.renderGen) return;
     }
 
     this.applyVisualSettings();
     this.paginator.trackBlocks();
     this.paginator.measure(true);
-  }
-
-  private async appendBookColophon(source: BookSource, totalChars: number): Promise<void> {
-    if (!this.content) return;
-    const files = source.getFiles();
-    let words = Math.max(1, Math.round(totalChars / 2));
-    let annotations = 0;
-    if (files.length > 0) {
-      words = 0;
-      for (const file of files) {
-        const raw = await this.app.vault.cachedRead(file);
-        words += countReadableWords(raw);
-        annotations += extractAnnotationsIndex(raw, { filePath: file.path }).length;
-      }
-    }
-    renderBookColophon(this.content, {
-      title: source.title,
-      stats: { words, pages: this.totalPages, annotations },
-      hasFile: files.length > 0,
-      onExportDigest: () => this.exportDigest(),
-      onOpenShelf: () => this.plugin.openReadingShelf(),
-      onExitReader: () => void this.leaveReader(),
-    });
-    await this.appendLinkedMentions(source);
-  }
-
-  /** Renders hairline backlink cards under the colophon; hidden entirely when none exist. */
-  private async appendLinkedMentions(source: BookSource): Promise<void> {
-    if (!this.content) return;
-    const files = source.getFiles();
-    if (files.length === 0) return;
-
-    const targetPaths = new Set(files.map((file) => file.path));
-    const targetBasenames = new Set(files.map((file) => file.basename));
-    const rootPath = source.primaryFile?.path ?? null;
-    // A virtual book's index note is not a chapter, but mentions of it still belong to the book.
-    if (source.primaryFile) {
-      targetPaths.add(source.primaryFile.path);
-      targetBasenames.add(source.primaryFile.basename);
-    }
-    const resolved = this.app.metadataCache.resolvedLinks;
-
-    const candidates: TFile[] = [];
-    for (const [sourcePath, links] of Object.entries(resolved)) {
-      if (sourcePath === rootPath || targetPaths.has(sourcePath)) continue;
-      if (!Object.keys(links).some((dest) => targetPaths.has(dest))) continue;
-      const file = this.app.vault.getAbstractFileByPath(sourcePath);
-      if (file instanceof TFile && file.extension === "md") candidates.push(file);
-    }
-    if (candidates.length === 0) return;
-
-    candidates.sort((a, b) => a.path.localeCompare(b.path));
-    const mentions: Array<{ file: TFile; excerpt: string }> = [];
-    for (const file of candidates.slice(0, 12)) {
-      const raw = await this.app.vault.cachedRead(file);
-      const excerpt = extractMentionExcerpt(raw, targetBasenames) ?? t("reader.mentionsNoExcerpt");
-      mentions.push({ file, excerpt });
-    }
-
-    const box = this.content.createDiv({ cls: "wf-reader-mentions" });
-    box.createDiv({ cls: "wf-reader-mentions-title", text: t("reader.linkedMentions") });
-    for (const mention of mentions) {
-      const card = box.createEl("button", {
-        cls: "wf-reader-mention-card",
-        attr: { type: "button" },
-      });
-      card.createDiv({ cls: "wf-reader-mention-title", text: mention.file.basename });
-      card.createDiv({ cls: "wf-reader-mention-excerpt", text: mention.excerpt });
-      card.addEventListener("click", (evt) => {
-        evt.stopPropagation();
-        this.nav.pushHistoryCheckpoint();
-        void this.openFile(mention.file);
-      });
-    }
   }
 
   /** Exports the whole open book as a standalone print-ready HTML page. */
@@ -778,14 +514,7 @@ export class BookReaderView extends ItemView {
 
   /** Exports the whole open book (single note or virtual book) as a Markdown digest note. */
   exportDigest(): void {
-    const source = this.source;
-    if (!source) return;
-    const files = source.getFiles();
-    if (files.length === 1) {
-      void exportAnnotationsDigest(this.app, files[0], this.plugin.settings.digestFolder);
-    } else if (files.length > 1) {
-      void exportBookDigest(this.app, { title: source.title, files }, this.plugin.settings.digestFolder);
-    }
+    exportReaderDigest(this.app, this.source, this.plugin.settings.digestFolder);
   }
 
   private readonly onMediaReady = (): void => {
@@ -827,29 +556,19 @@ export class BookReaderView extends ItemView {
   }
 
   private updateStatus(): void {
-    const split = this.source?.getSplit();
-    if (!this.statusHandles || !split) return;
-    updateReaderStatusBar(this.statusHandles, {
+    syncReaderStatusWidgets({
+      statusHandles: this.statusHandles,
+      source: this.source,
+      stage: this.stage,
+      nav: this.nav,
+      tocRail: this.tocRail,
+      tocPosition: this.plugin.settings.tocPosition,
+      appearancePopover: this.appearancePopover,
       chapterIndex: this.chapterIndex,
-      chapterCount: split.chapters.length,
       page: this.page,
       totalPages: this.totalPages,
-      isSpread: Boolean(this.stage?.classList.contains("wf-two")),
-      hasHistoryBack: this.nav.historyBack.length > 0,
-      isBookmarked: this.nav.hasBookmarkNearCurrent(),
-      globalProgress: this.nav.globalProgress(),
-      sectionTitle: this.nav.resolveCurrentSectionTitle(),
-      remainingLabel: this.nav.getRemainingLabel(),
+      updateAppearanceBtnState: () => this.updateAppearanceBtnState(),
     });
-    this.tocRail?.setActiveIndex(this.nav.currentTocIndex());
-    this.tocRail?.setBookmarks(
-      this.nav.getBookmarks().map((bm) => ({
-        id: bm.id,
-        label: bm.label,
-      }))
-    );
-    this.appearancePopover?.syncState();
-    this.updateAppearanceBtnState();
   }
 
   async goHistoryBack(): Promise<void> {
@@ -861,17 +580,7 @@ export class BookReaderView extends ItemView {
   }
 
   private openFootnoteMarker(marker: HTMLElement): void {
-    const footnotes = this.source?.getFootnotes(this.chapterIndex);
-    const file = this.currentFile;
-    if (!footnotes || !this.footnotePopover || !file) return;
-    const num = parseInt(marker.getAttribute("data-fn") ?? marker.textContent ?? "", 10);
-    if (!Number.isFinite(num) || num < 1) return;
-    const label = footnotes.labels[num - 1];
-    if (!label) return;
-    const md = renderFootnoteMarkdown(label, footnotes.notes, footnotes.order, footnotes.labels);
-    if (!md) return;
-    this.tocRail?.close(false);
-    this.footnotePopover.open(marker, num, md, file.path);
+    openReaderFootnoteMarker(marker, this.source, this.chapterIndex, this.currentFile, this.tocRail, this.footnotePopover);
   }
 
   /** Returns the pane to the note's Markdown view, restoring the reader's spot line. */

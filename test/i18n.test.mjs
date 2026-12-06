@@ -52,8 +52,8 @@ test("detectLocale honors language provider and locale override", async () => {
 
 test("t interpolates parameters cleanly in both English and Simplified Chinese", async () => {
   const { t } = await loadModule("src/i18n.ts");
-  assert.equal(t("reader.titlePrefix", { name: "Notes" }, "en"), "Book: Notes");
-  assert.equal(t("reader.titlePrefix", { name: "笔记" }, "zh"), "书籍：笔记");
+  assert.equal(t("anno.drawerLine", { n: 5 }, "en"), "Line 5");
+  assert.equal(t("anno.drawerLine", { n: 5 }, "zh"), "第 5 行");
   assert.equal(t("reader.fnAria", { n: 3 }, "en"), "Footnote 3");
   assert.equal(t("reader.fnAria", { n: 3 }, "zh"), "脚注 3");
   assert.notEqual(t("action.readAsBook", undefined, "zh"), t("action.readAsBook", undefined, "en"));

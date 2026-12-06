@@ -1,5 +1,9 @@
-import { RangeSetBuilder, type Extension } from "@codemirror/state";
+import { RangeSetBuilder, StateEffect, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { Platform } from "obsidian";
+
+/** StateEffect to force re-evaluation of typewriter/paragraph-focus/LP-footnote decorations. */
+export const wfRefreshEditorDecorations = StateEffect.define<void>();
 
 /** Returns the inclusive 1-based line range of the paragraph containing `lineNo`. */
 export function findParagraphLineRange(
@@ -41,16 +45,22 @@ export function createTypewriterFocusExtension(): Extension {
     class {
       decorations: DecorationSet = Decoration.none;
       private raf: number | null = null;
+      private readonly view: EditorView;
 
       constructor(view: EditorView) {
+        this.view = view;
         this.decorations = this.build(view);
       }
 
       update(update: ViewUpdate): void {
-        if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        const refresh = update.transactions.some((tr) =>
+          tr.effects.some((e) => e.is(wfRefreshEditorDecorations))
+        );
+        if (update.docChanged || update.selectionSet || update.viewportChanged || refresh) {
           this.decorations = this.build(update.view);
         }
-        if ((update.selectionSet || update.docChanged) && !update.view.composing) {
+        const pointerSelect = update.transactions.some((tr) => tr.isUserEvent("select.pointer"));
+        if ((update.selectionSet || update.docChanged) && !update.view.composing && !pointerSelect) {
           this.scheduleCenter(update.view);
         }
       }
@@ -69,7 +79,9 @@ export function createTypewriterFocusExtension(): Extension {
       }
 
       private scheduleCenter(view: EditorView): void {
-        if (!bodyHas(view, "wf-typewriter-mode") || this.raf !== null) return;
+        if (Platform.isMobile || !motionAllowed(view) || !bodyHas(view, "wf-typewriter-mode") || this.raf !== null) {
+          return;
+        }
         const win = view.dom.ownerDocument.defaultView ?? window;
         this.raf = win.requestAnimationFrame(() => {
           this.raf = null;
@@ -79,7 +91,7 @@ export function createTypewriterFocusExtension(): Extension {
           if (!coords) return;
           const scroller = view.scrollDOM;
           const rect = scroller.getBoundingClientRect();
-          const caretY = coords.top - rect.top + coords.bottom - coords.top;
+          const caretY = (coords.top + coords.bottom) / 2 - rect.top;
           if (!needsTypewriterScroll(caretY, rect.height)) return;
           const target = scroller.scrollTop + (caretY - rect.height / 2);
           scroller.scrollTo({ top: Math.max(0, target), behavior: motionAllowed(view) ? "smooth" : "auto" });
@@ -87,7 +99,10 @@ export function createTypewriterFocusExtension(): Extension {
       }
 
       destroy(): void {
-        this.raf = null;
+        if (this.raf !== null) {
+          (this.view.dom.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.raf);
+          this.raf = null;
+        }
       }
     },
     { decorations: (p) => p.decorations }

@@ -114,6 +114,7 @@ export interface AnnotationDigestMeta {
   title: string;
   sourceLink: string;
   exportedAt?: string;
+  multiFile?: boolean;
   colorNames?: Record<HighlightColor, string>;
   noteLabel?: string;
   underlineLabel?: string;
@@ -131,7 +132,7 @@ export interface AnnotationHostAdapter {
   resolveFootnoteLabel(marker: HTMLElement, rawMarkdown: string): string | null;
   beforeMutation?(): void;
   refreshAfterMutation(file: TFile): void | Promise<void>;
-  scrollToLine?(line: number, anchor?: TextAnchor | null): void | Promise<void>;
+  scrollToLine?(line: number, anchor?: TextAnchor | null, filePath?: string | null): void | Promise<void>;
   focus?(): void;
   onToolbarStateChange?(active: boolean, enabled: boolean): void;
 }

@@ -441,8 +441,61 @@ button.wf-toc-bookmark-del:hover {
 
 .wf-md-toc-host.is-modal-open {
   left: 50%;
+  right: auto;
   top: 50%;
   transform: translate(-50%, -50%);
+}
+
+.wf-md-toc-host.is-right:not(.is-modal-open) {
+  left: auto;
+  right: 16px;
+}
+
+.wf-reader-toc-host.is-right:not(.is-modal-open) {
+  right: 10px;
+}
+
+.wf-md-toc-host.is-right .wf-md-toc-rail {
+  align-items: flex-end;
+  padding: 12px 6px 12px 10px;
+}
+
+.wf-md-toc-host.is-right .wf-md-toc-rail.is-ultra-dense {
+  padding: 10px 6px 10px 10px;
+}
+
+.wf-md-toc-host.is-right .wf-md-toc-rail button.wf-md-toc-tick::after {
+  transform-origin: right center;
+}
+
+.wf-md-toc-host.is-right:not(.is-modal-open) .wf-md-toc-preview {
+  left: auto;
+  right: calc(100% + 8px);
+  transform: translate3d(6px, var(--wf-preview-y, 0), 0);
+}
+
+.wf-md-toc-host.is-right.is-preview-open:not(.is-open, .is-pinned, .is-modal-open) .wf-md-toc-preview {
+  transform: translate3d(0, var(--wf-preview-y, 0), 0);
+}
+
+.wf-md-toc-host.is-right:not(.is-modal-open) .wf-md-toc-preview::before {
+  left: auto;
+  right: -18px;
+}
+
+.wf-md-toc-host.is-right:not(.is-modal-open) .wf-md-toc-card {
+  left: auto;
+  right: calc(100% + 4px);
+  transform: translateY(-50%) translateX(6px);
+}
+
+.wf-md-toc-host.is-right:is(.is-open, .is-pinned):not(.is-modal-open) .wf-md-toc-card {
+  transform: translateY(-50%) translateX(0);
+}
+
+.wf-md-toc-host.is-right:not(.is-modal-open) .wf-md-toc-card::before {
+  left: auto;
+  right: -14px;
 }
 
 .wf-md-toc-host.is-modal-open .wf-md-toc-rail,

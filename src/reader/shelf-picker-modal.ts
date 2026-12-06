@@ -1,0 +1,246 @@
+import { Modal, TFile, TFolder, setIcon, type App } from "obsidian";
+import { t } from "../i18n";
+import type WaitforitCompanionPlugin from "../main";
+import { toBookId } from "../storage";
+import { basenameWithoutExt } from "./shelf-core";
+
+type PickerTab = "md" | "collections" | "ebooks";
+
+interface PickerCandidate {
+  bookId: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+}
+
+const EBOOK_EXTENSIONS = new Set(["pdf", "epub", "txt"]);
+
+export class ShelfPickerModal extends Modal {
+  private activeTab: PickerTab = "md";
+  private query = "";
+  private targetShelfId = "";
+  private listEl: HTMLDivElement | null = null;
+  private tabButtons = new Map<PickerTab, HTMLButtonElement>();
+
+  constructor(
+    app: App,
+    private readonly plugin: WaitforitCompanionPlugin,
+    private readonly onPick: (item: { bookId: string; title: string; shelfId: string }) => void,
+    initialTab: PickerTab = "md"
+  ) {
+    super(app);
+    this.activeTab = initialTab;
+  }
+
+  onOpen(): void {
+    const { contentEl, modalEl } = this;
+    modalEl.classList.add("wf-bs-picker-modal");
+    contentEl.empty();
+
+    const head = contentEl.createDiv({ cls: "wf-bs-picker-head" });
+    head.createEl("h2", { cls: "wf-bs-picker-title", text: t("shelf.pickerTitle") });
+
+    const sub = contentEl.createDiv({ cls: "wf-bs-picker-sub" });
+    const tabsEl = sub.createDiv({ cls: "wf-bs-tab-strip" });
+    const tabs: Array<{ id: PickerTab; label: string }> = [
+      { id: "md", label: t("shelf.pickerTabMd") },
+      { id: "collections", label: t("shelf.pickerTabCollections") },
+      { id: "ebooks", label: t("shelf.pickerTabEbooks") },
+    ];
+    for (const tab of tabs) {
+      const btn = tabsEl.createEl("button", {
+        cls: tab.id === this.activeTab ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        text: tab.label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        this.activeTab = tab.id;
+        for (const [k, b] of this.tabButtons.entries()) {
+          b.classList.toggle("is-active", k === this.activeTab);
+        }
+        this.renderList();
+      });
+      this.tabButtons.set(tab.id, btn);
+    }
+
+    const shelfWrap = sub.createDiv({ cls: "wf-bs-picker-shelf-wrap" });
+    shelfWrap.createSpan({ cls: "wf-bs-picker-shelf-label", text: t("shelf.pickerTargetShelf") });
+    const shelfSelect = shelfWrap.createEl("select", { cls: "wf-bs-quiet-select" });
+    shelfSelect.createEl("option", { value: "", text: t("shelf.unclassified") });
+    for (const s of this.plugin.getShelves()) {
+      shelfSelect.createEl("option", { value: s.id, text: s.name });
+    }
+    shelfSelect.addEventListener("change", () => {
+      this.targetShelfId = shelfSelect.value;
+    });
+
+    const searchWrap = contentEl.createDiv({ cls: "wf-bs-picker-search" });
+    const icon = searchWrap.createSpan({ cls: "wf-bs-search-icon" });
+    setIcon(icon, "search");
+    const input = searchWrap.createEl("input", {
+      cls: "wf-bs-search-input",
+      attr: {
+        type: "search",
+        placeholder: t("shelf.searchPlaceholder"),
+        "aria-label": t("shelf.searchPlaceholder"),
+      },
+    });
+    input.addEventListener("input", () => {
+      this.query = input.value;
+      this.renderList();
+    });
+
+    this.listEl = contentEl.createDiv({ cls: "wf-bs-picker-list" });
+    this.renderList();
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => input.focus(), 20);
+  }
+
+  private collectCandidates(): PickerCandidate[] {
+    const out: PickerCandidate[] = [];
+    if (this.activeTab === "md") {
+      for (const file of this.app.vault.getMarkdownFiles()) {
+        out.push({
+          bookId: toBookId(file.path, "file"),
+          title: file.basename,
+          subtitle: file.path,
+          badge: "MD",
+        });
+      }
+    } else if (this.activeTab === "collections") {
+      const all = this.app.vault.getAllLoadedFiles();
+      for (const item of all) {
+        if (item instanceof TFolder && item.path) {
+          out.push({
+            bookId: toBookId(item.path, "folder"),
+            title: item.name,
+            subtitle: item.path,
+            badge: t("shelf.badgeFolder"),
+          });
+        } else if (item instanceof TFile && item.extension === "md") {
+          out.push({
+            bookId: toBookId(item.path, "moc"),
+            title: item.basename,
+            subtitle: item.path,
+            badge: t("shelf.badgeMoc"),
+          });
+        }
+      }
+    } else {
+      for (const file of this.app.vault.getFiles()) {
+        const ext = file.extension.toLowerCase();
+        if (!EBOOK_EXTENSIONS.has(ext)) continue;
+        out.push({
+          bookId: toBookId(file.path, "file"),
+          title: basenameWithoutExt(file.path),
+          subtitle: file.path,
+          badge: ext.toUpperCase(),
+        });
+      }
+    }
+    return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  private renderList(): void {
+    if (!this.listEl) return;
+    this.listEl.empty();
+
+    const q = this.query.trim().toLowerCase();
+    const items = this.collectCandidates().filter(
+      (c) => !q || c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
+    );
+
+    if (items.length === 0) {
+      this.listEl.createDiv({ cls: "wf-bs-picker-empty", text: t("shelf.noMatches") });
+      return;
+    }
+
+    const slice = items.slice(0, 80);
+    for (const item of slice) {
+      const exists = Boolean(this.plugin.getBookRecord(item.bookId));
+      const row = this.listEl.createEl("button", {
+        cls: exists ? "wf-bs-picker-row is-added" : "wf-bs-picker-row",
+        attr: { type: "button" },
+      });
+      const left = row.createDiv({ cls: "wf-bs-picker-row-main" });
+      left.createDiv({ cls: "wf-bs-picker-row-title", text: item.title });
+      left.createDiv({ cls: "wf-bs-picker-row-sub", text: item.subtitle });
+
+      row.createSpan({
+        cls: "wf-bs-engine-tag",
+        text: exists ? `${item.badge} · ${t("shelf.alreadyAdded")}` : `${item.badge} · +`,
+      });
+
+      row.addEventListener("click", () => {
+        this.onPick({ bookId: item.bookId, title: item.title, shelfId: this.targetShelfId });
+        this.close();
+      });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    this.listEl = null;
+    this.tabButtons.clear();
+  }
+}
+
+export class NewShelfModal extends Modal {
+  constructor(
+    app: App,
+    private readonly onCreate: (name: string) => void
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl, modalEl } = this;
+    modalEl.classList.add("wf-bs-new-shelf-modal");
+    contentEl.empty();
+
+    contentEl.createEl("h2", { cls: "wf-bs-picker-title", text: t("shelf.newCategoryTitle") });
+
+    const input = contentEl.createEl("input", {
+      cls: "wf-bs-modal-input",
+      attr: {
+        type: "text",
+        placeholder: t("shelf.newCategoryPlaceholder"),
+      },
+    });
+
+    const actions = contentEl.createDiv({ cls: "wf-bs-modal-actions" });
+    const cancelBtn = actions.createEl("button", {
+      cls: "wf-bs-btn-ghost",
+      text: t("anno.noteCancel"),
+      attr: { type: "button" },
+    });
+    const saveBtn = actions.createEl("button", {
+      cls: "wf-bs-btn-primary",
+      text: t("shelf.newCategoryConfirm"),
+      attr: { type: "button" },
+    });
+
+    const submit = () => {
+      const val = input.value.trim();
+      if (!val) return;
+      this.onCreate(val);
+      this.close();
+    };
+
+    cancelBtn.addEventListener("click", () => this.close());
+    saveBtn.addEventListener("click", submit);
+    input.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        evt.preventDefault();
+        submit();
+      }
+    });
+
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => input.focus(), 20);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

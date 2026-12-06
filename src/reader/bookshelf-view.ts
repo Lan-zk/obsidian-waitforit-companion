@@ -1,0 +1,935 @@
+import { ItemView, Notice, Platform, TFile, TFolder, setIcon, type WorkspaceLeaf } from "obsidian";
+import { t } from "../i18n";
+import type WaitforitCompanionPlugin from "../main";
+import type { ShelfMaterial, ShelfViewMode } from "../settings";
+import type { BookFormat } from "../storage";
+import {
+  buildShelfEntries,
+  filterShelfEntries,
+  groupEntriesByShelves,
+  type ShelfEntry,
+} from "./shelf-core";
+import { resolveBookDetails, type ResolvedBookDetails } from "./shelf-metadata";
+import { NewShelfModal, ShelfPickerModal } from "./shelf-picker-modal";
+
+export const BOOKSHELF_VIEW_TYPE = "waitforit-bookshelf";
+
+type InspectorTab = "info" | "toc" | "edit";
+
+const SWATCH_COLORS = [
+  "#546358",
+  "#52606e",
+  "#87735b",
+  "#7d564f",
+  "#665c6c",
+] as const;
+
+function formatRelativeTime(ts: number): string {
+  if (!ts) return t("shelf.unread");
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return t("shelf.justNow");
+  if (diffMin < 60) return t("shelf.minutesAgo", { n: diffMin });
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return t("shelf.hoursAgo", { n: diffHr });
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 30) return t("shelf.daysAgo", { n: diffDays });
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatBadgeLabel(entry: ShelfEntry): string {
+  switch (entry.format) {
+    case "folder":
+      return t("shelf.badgeFolder");
+    case "moc":
+      return t("shelf.badgeMoc");
+    case "md":
+      return "MD";
+    case "pdf":
+      return "PDF";
+    case "epub":
+      return "EPUB";
+    case "txt":
+      return "TXT";
+    default:
+      return entry.format.toUpperCase();
+  }
+}
+
+function engineLabel(entry: ShelfEntry): string {
+  if (entry.format === "folder" || entry.format === "moc") return t("shelf.engineCollection");
+  if (entry.format === "md") return t("shelf.engineReader");
+  if (entry.format === "pdf") return t("shelf.enginePdf");
+  return t("shelf.engineDefault");
+}
+
+function openButtonLabel(entry: ShelfEntry): string {
+  if (entry.canOpenInReader) return t("shelf.openInReader");
+  if (entry.format === "pdf") return t("shelf.openInPdf");
+  return t("shelf.openDefault");
+}
+
+export class BookshelfView extends ItemView {
+  private entries: ShelfEntry[] = [];
+  private selectedId: string | null = null;
+  private openSpineId: string | null = null;
+  private inspectorTab: InspectorTab = "info";
+  private drawerOpen = false;
+  private shelfFilter = "all";
+  private formatFilter: BookFormat | "all" = "all";
+  private query = "";
+  private rootEl: HTMLDivElement | null = null;
+  private mainEl: HTMLDivElement | null = null;
+  private inspectorEl: HTMLElement | null = null;
+  private scrimEl: HTMLDivElement | null = null;
+  private statsEl: HTMLDivElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private isTabletWidth = false;
+  private isPhoneWidth = false;
+  private readonly detailsCache = new Map<string, ResolvedBookDetails>();
+  private detailsSeq = 0;
+
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly plugin: WaitforitCompanionPlugin
+  ) {
+    super(leaf);
+  }
+
+  getViewType(): string {
+    return BOOKSHELF_VIEW_TYPE;
+  }
+
+  getDisplayText(): string {
+    return t("shelf.title");
+  }
+
+  getIcon(): string {
+    return "library";
+  }
+
+  async onOpen(): Promise<void> {
+    this.contentEl.empty();
+    this.contentEl.classList.add("wf-bookshelf-view");
+    this.rootEl = this.contentEl.createDiv({ cls: "wf-bs-root" });
+    this.setupResizeObserver();
+    this.loadEntries();
+    this.renderShell();
+    this.renderBody();
+  }
+
+  async onClose(): Promise<void> {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.contentEl.empty();
+    this.rootEl = null;
+    this.mainEl = null;
+    this.inspectorEl = null;
+    this.scrimEl = null;
+    this.statsEl = null;
+  }
+
+  private setupResizeObserver(): void {
+    this.resizeObserver?.disconnect();
+    if (!this.rootEl || typeof ResizeObserver === "undefined") return;
+    const applyWidth = (width: number) => {
+      if (!this.rootEl || width <= 0) return;
+      const nextPhone = Platform.isPhone || width <= 540;
+      const nextTablet = !nextPhone && width <= 900;
+      const modeChanged = nextPhone !== this.isPhoneWidth && this.plugin.settings.shelfViewMode === "hybrid";
+      this.isPhoneWidth = nextPhone;
+      this.isTabletWidth = nextTablet;
+      this.rootEl.classList.toggle("is-phone", nextPhone);
+      this.rootEl.classList.toggle("is-tablet", nextTablet);
+      if (modeChanged && this.mainEl) {
+        this.renderShell();
+        this.renderBody();
+      }
+    };
+    this.resizeObserver = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width ?? this.rootEl?.clientWidth ?? 0;
+      applyWidth(w);
+    });
+    this.resizeObserver.observe(this.rootEl);
+    applyWidth(this.rootEl.clientWidth);
+  }
+
+  refresh(): void {
+    if (!this.rootEl) return;
+    this.detailsCache.clear();
+    this.loadEntries();
+    this.renderShell();
+    this.renderBody();
+  }
+
+  private loadEntries(): void {
+    const mdFiles = this.app.vault.getMarkdownFiles().map((f) => ({ path: f.path, basename: f.basename }));
+    this.entries = buildShelfEntries({
+      records: this.plugin.getRecentBooks(),
+      vaultFiles: mdFiles,
+      readingFolder: this.plugin.settings.readingFolder,
+      pathExists: (relPath, kind) => {
+        const file = this.app.vault.getAbstractFileByPath(relPath);
+        if (kind === "folder") return file instanceof TFolder;
+        if (kind === "moc") return file instanceof TFile && file.extension === "md";
+        return file instanceof TFile;
+      },
+    });
+    if (!this.selectedId || !this.entries.some((e) => e.bookId === this.selectedId)) {
+      this.selectedId = this.entries[0]?.bookId ?? null;
+    }
+    if (!this.openSpineId || !this.entries.some((e) => e.bookId === this.openSpineId)) {
+      this.openSpineId = null;
+    }
+  }
+
+  private getEffectiveViewMode(): ShelfViewMode {
+    const mode = this.plugin.settings.shelfViewMode;
+    if ((Platform.isPhone || this.isPhoneWidth) && mode === "hybrid") return "front";
+    return mode;
+  }
+
+  private renderShell(): void {
+    if (!this.rootEl) return;
+    this.rootEl.empty();
+    this.rootEl.dataset.material = this.plugin.settings.shelfMaterial;
+    this.rootEl.classList.toggle("is-phone", Platform.isPhone || this.isPhoneWidth);
+    this.rootEl.classList.toggle("is-tablet", !Platform.isPhone && !this.isPhoneWidth && this.isTabletWidth);
+
+    const header = this.rootEl.createDiv({ cls: "wf-bs-header" });
+    const titleBlock = header.createDiv({ cls: "wf-bs-title-block" });
+    titleBlock.createEl("h1", { cls: "wf-bs-title", text: t("shelf.title") });
+    this.statsEl = titleBlock.createDiv({ cls: "wf-bs-stats" });
+
+    const controls = header.createDiv({ cls: "wf-bs-controls" });
+    const searchWrap = controls.createDiv({ cls: "wf-bs-search-wrap" });
+    const searchIcon = searchWrap.createSpan({ cls: "wf-bs-search-icon" });
+    setIcon(searchIcon, "search");
+    const searchInput = searchWrap.createEl("input", {
+      cls: "wf-bs-search-input",
+      attr: {
+        type: "search",
+        value: this.query,
+        placeholder: t("shelf.searchPlaceholder"),
+        "aria-label": t("shelf.searchPlaceholder"),
+      },
+    });
+    searchInput.addEventListener("input", () => {
+      this.query = searchInput.value;
+      this.renderBody();
+    });
+
+    const viewSwitch = controls.createDiv({ cls: "wf-bs-tab-strip" });
+    const modes: Array<{ id: ShelfViewMode; label: string }> = [
+      { id: "hybrid", label: t("shelf.viewDefault") },
+      { id: "front", label: t("shelf.viewCover") },
+      { id: "spine", label: t("shelf.viewSpine") },
+    ];
+    const effView = this.getEffectiveViewMode();
+    for (const m of modes) {
+      const btn = viewSwitch.createEl("button", {
+        cls: effView === m.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        text: m.label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        void this.setViewMode(m.id);
+      });
+    }
+
+    const matSwitch = controls.createDiv({ cls: "wf-bs-tab-strip wf-bs-mat-strip" });
+    const mats: Array<{ id: ShelfMaterial; label: string }> = [
+      { id: "hinoki", label: t("shelf.matLightWood") },
+      { id: "walnut", label: t("shelf.matDarkWood") },
+      { id: "paper", label: t("shelf.matPaper") },
+    ];
+    for (const mat of mats) {
+      const btn = matSwitch.createEl("button", {
+        cls: this.plugin.settings.shelfMaterial === mat.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        text: mat.label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        void this.setMaterial(mat.id);
+      });
+    }
+
+    const addBtn = controls.createEl("button", {
+      cls: "wf-bs-btn-ghost",
+      text: `+ ${t("shelf.addToShelf")}`,
+      attr: { type: "button" },
+    });
+    addBtn.addEventListener("click", () => this.openPicker("md"));
+
+    const body = this.rootEl.createDiv({ cls: "wf-bs-body" });
+    this.mainEl = body.createDiv({ cls: "wf-bs-main" });
+    this.scrimEl = body.createDiv({ cls: "wf-bs-scrim" });
+    this.scrimEl.addEventListener("click", () => {
+      this.drawerOpen = false;
+      this.syncDrawerState();
+    });
+    this.inspectorEl = body.createEl("aside", { cls: "wf-bs-inspector" });
+  }
+
+  private async setViewMode(mode: ShelfViewMode): Promise<void> {
+    this.plugin.settings.shelfViewMode = mode;
+    await this.plugin.saveSettings();
+    this.renderShell();
+    this.renderBody();
+  }
+
+  private async setMaterial(material: ShelfMaterial): Promise<void> {
+    this.plugin.settings.shelfMaterial = material;
+    await this.plugin.saveSettings();
+    this.renderShell();
+    this.renderBody();
+  }
+
+  private syncDrawerState(): void {
+    this.inspectorEl?.classList.toggle("is-open", this.drawerOpen);
+    this.scrimEl?.classList.toggle("is-open", this.drawerOpen);
+  }
+
+  private renderBody(): void {
+    if (!this.mainEl || !this.statsEl) return;
+    this.mainEl.empty();
+
+    const shelves = this.plugin.getShelves();
+    const deskCount = this.entries.filter((e) => e.onDesk).length;
+    this.statsEl.setText(
+      t("shelf.statsSummary", {
+        books: this.entries.length,
+        categories: shelves.length,
+        recent: deskCount,
+      })
+    );
+
+    if (this.entries.length === 0) {
+      this.renderEmptyState(this.mainEl);
+      this.renderInspector();
+      return;
+    }
+
+    const effView = this.getEffectiveViewMode();
+    const deskBooks = this.entries.filter((e) => e.onDesk);
+    const hero = deskBooks[0] ?? this.entries[0];
+    const companions = deskBooks.slice(1, 3);
+
+    // Phone horizontal shelf tabs
+    const phoneTabs = this.mainEl.createDiv({ cls: "wf-bs-phone-tabs" });
+    const allChip = phoneTabs.createEl("button", {
+      cls: this.shelfFilter === "all" ? "wf-bs-phone-chip is-active" : "wf-bs-phone-chip",
+      text: t("shelf.allCategories"),
+      attr: { type: "button" },
+    });
+    allChip.addEventListener("click", () => {
+      this.shelfFilter = "all";
+      this.renderBody();
+    });
+    for (const s of shelves) {
+      const chip = phoneTabs.createEl("button", {
+        cls: this.shelfFilter === s.id ? "wf-bs-phone-chip is-active" : "wf-bs-phone-chip",
+        text: s.name,
+        attr: { type: "button" },
+      });
+      chip.addEventListener("click", () => {
+        this.shelfFilter = s.id;
+        this.renderBody();
+      });
+    }
+
+    // Recent reading section
+    if (effView === "spine") {
+      const strip = this.mainEl.createDiv({ cls: "wf-bs-resume-strip" });
+      strip.createSpan({
+        text: `${t("shelf.lastReadLabel")}：${hero.title}（${hero.progressPct}%）`,
+      });
+      const goBtn = strip.createEl("button", {
+        cls: "wf-bs-btn-primary",
+        text: t("shelf.continueReading"),
+        attr: { type: "button" },
+      });
+      goBtn.addEventListener("click", () => {
+        void this.openEntry(hero);
+      });
+    } else {
+      this.renderRecentSection(this.mainEl, hero, companions);
+    }
+
+    // Category filter bar
+    const shelfBar = this.mainEl.createDiv({ cls: "wf-bs-shelf-bar" });
+    const catTabs = shelfBar.createDiv({ cls: "wf-bs-tab-strip" });
+    const allBtn = catTabs.createEl("button", {
+      cls: this.shelfFilter === "all" ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+      text: t("shelf.allCategories"),
+      attr: { type: "button" },
+    });
+    allBtn.addEventListener("click", () => {
+      this.shelfFilter = "all";
+      this.renderBody();
+    });
+    for (const s of shelves) {
+      const sBtn = catTabs.createEl("button", {
+        cls: this.shelfFilter === s.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        text: s.name,
+        attr: { type: "button" },
+      });
+      sBtn.addEventListener("click", () => {
+        this.shelfFilter = s.id;
+        this.renderBody();
+      });
+    }
+
+    const barRight = shelfBar.createDiv({ cls: "wf-bs-shelf-bar-right" });
+    const fmtSelect = barRight.createEl("select", {
+      cls: "wf-bs-quiet-select",
+      attr: { "aria-label": t("shelf.allFormats") },
+    });
+    const fmtOptions: Array<{ value: BookFormat | "all"; label: string }> = [
+      { value: "all", label: t("shelf.allFormats") },
+      { value: "md", label: "Markdown" },
+      { value: "folder", label: t("shelf.badgeFolder") },
+      { value: "moc", label: t("shelf.badgeMoc") },
+      { value: "pdf", label: "PDF" },
+      { value: "epub", label: "EPUB" },
+      { value: "txt", label: "TXT" },
+    ];
+    for (const opt of fmtOptions) {
+      const el = fmtSelect.createEl("option", { value: opt.value, text: opt.label });
+      if (this.formatFilter === opt.value) el.selected = true;
+    }
+    fmtSelect.addEventListener("change", () => {
+      this.formatFilter = fmtSelect.value as BookFormat | "all";
+      this.renderBody();
+    });
+
+    const newCatBtn = barRight.createEl("button", {
+      cls: "wf-bs-link-btn",
+      text: `+ ${t("shelf.newCategory")}`,
+      attr: { type: "button" },
+    });
+    newCatBtn.addEventListener("click", () => {
+      new NewShelfModal(this.app, (name) => {
+        void this.plugin.addShelfCategory(name).then(() => {
+          this.renderBody();
+        });
+      }).open();
+    });
+
+    // Bookcase tiers
+    const filtered = filterShelfEntries(this.entries, this.query, this.formatFilter);
+    const allGroups = groupEntriesByShelves(
+      filtered,
+      shelves,
+      t("shelf.unclassified"),
+      t("shelf.allBooks")
+    );
+    const visibleGroups =
+      this.shelfFilter === "all"
+        ? allGroups
+        : allGroups.filter((g) => g.id === this.shelfFilter);
+
+    const bookcase = this.mainEl.createDiv({ cls: "wf-bs-bookcase" });
+    if (visibleGroups.length === 0) {
+      bookcase.createDiv({ cls: "wf-bs-empty-inline", text: t("shelf.noMatches") });
+    } else {
+      visibleGroups.forEach((group, idx) => {
+        const tier = bookcase.createDiv({ cls: "wf-bs-tier" });
+        const head = tier.createDiv({ cls: "wf-bs-tier-head" });
+        const titleEl = head.createDiv({ cls: "wf-bs-tier-title", text: group.name });
+        titleEl.createSpan({ cls: "wf-bs-tier-count", text: ` ${group.items.length}` });
+
+        const itemsEl = tier.createDiv({
+          cls: effView === "front" ? "wf-bs-tier-items is-front-mode" : "wf-bs-tier-items",
+        });
+
+        for (const item of group.items) {
+          this.renderShelfBook(itemsEl, item, effView);
+        }
+
+        if (idx === 0) {
+          const ghost = itemsEl.createEl("button", {
+            cls: "wf-bs-ghost-bookend",
+            text: `+ ${t("shelf.addShort")}`,
+            attr: { type: "button" },
+          });
+          ghost.addEventListener("click", () => this.openPicker("md"));
+        }
+
+        tier.createDiv({ cls: "wf-bs-ledge" });
+      });
+    }
+
+    this.renderInspector();
+    this.syncDrawerState();
+  }
+
+  private renderRecentSection(
+    parent: HTMLElement,
+    hero: ShelfEntry,
+    companions: readonly ShelfEntry[]
+  ): void {
+    const desk = parent.createDiv({ cls: "wf-bs-desk" });
+    const deskHead = desk.createDiv({ cls: "wf-bs-desk-head" });
+    deskHead.createSpan({ cls: "wf-bs-kicker", text: t("shelf.recentReading") });
+    deskHead.createSpan({ cls: "wf-bs-desk-tip", text: t("shelf.clickCoverTip") });
+
+    const grid = desk.createDiv({ cls: "wf-bs-desk-grid" });
+    const heroWrap = grid.createDiv({ cls: "wf-bs-desk-hero" });
+
+    const coverBtn = heroWrap.createEl("button", {
+      cls: hero.bookId === this.selectedId ? "wf-bs-hero-cover is-selected" : "wf-bs-hero-cover",
+      attr: { type: "button", "aria-label": hero.title },
+    });
+    this.renderCoverVisual(coverBtn, hero);
+    coverBtn.createDiv({ cls: "wf-bs-ribbon" });
+    coverBtn.addEventListener("click", () => {
+      this.selectBook(hero.bookId, true);
+    });
+
+    const info = heroWrap.createDiv({ cls: "wf-bs-hero-info" });
+    info.createEl("h3", { cls: "wf-bs-hero-title", text: hero.title });
+    info.createDiv({
+      cls: "wf-bs-route",
+      text: `${formatBadgeLabel(hero)} · ${engineLabel(hero)}`,
+    });
+    if (hero.blurb) {
+      info.createDiv({ cls: "wf-bs-hero-blurb", text: hero.blurb });
+    }
+
+    const progRow = info.createDiv({ cls: "wf-bs-progress-row" });
+    const track = progRow.createDiv({ cls: "wf-bs-track" });
+    const fill = track.createDiv({ cls: "wf-bs-track-fill" });
+    fill.setCssProps({ "--wf-bs-progress": `${hero.progressPct}%` });
+    progRow.createSpan({ cls: "wf-bs-progress-text", text: `${hero.progressPct}%` });
+
+    const btnRow = info.createDiv({ cls: "wf-bs-hero-actions" });
+    const openBtn = btnRow.createEl("button", {
+      cls: "wf-bs-btn-primary",
+      text: t("shelf.continueReading"),
+      attr: { type: "button" },
+    });
+    openBtn.addEventListener("click", () => {
+      void this.openEntry(hero);
+    });
+
+    if (hero.onDesk) {
+      const removeDeskBtn = btnRow.createEl("button", {
+        cls: "wf-bs-link-btn",
+        text: t("shelf.removeFromRecent"),
+        attr: { type: "button" },
+      });
+      removeDeskBtn.addEventListener("click", () => {
+        void this.plugin.updateBookShelfMeta(hero.bookId, { onDesk: false }).then(() => {
+          this.refresh();
+        });
+      });
+    }
+
+    if (companions.length > 0) {
+      const compEl = grid.createDiv({ cls: "wf-bs-companions" });
+      for (const comp of companions) {
+        const cBtn = compEl.createEl("button", {
+          cls: comp.bookId === this.selectedId ? "wf-bs-mini-btn is-selected" : "wf-bs-mini-btn",
+          attr: { type: "button" },
+        });
+        const cCover = cBtn.createDiv({ cls: "wf-bs-mini-cover" });
+        this.renderCoverVisual(cCover, comp);
+        cBtn.createDiv({ cls: "wf-bs-mini-title", text: comp.title });
+        cBtn.createDiv({
+          cls: "wf-bs-mini-sub",
+          text: `${formatBadgeLabel(comp)} · ${comp.progressPct}%`,
+        });
+        cBtn.addEventListener("click", () => {
+          this.selectBook(comp.bookId, true);
+        });
+      }
+    }
+  }
+
+  private renderShelfBook(container: HTMLElement, entry: ShelfEntry, effView: ShelfViewMode): void {
+    if (effView === "front") {
+      const btn = container.createEl("button", {
+        cls: entry.bookId === this.selectedId ? "wf-bs-front-btn is-selected" : "wf-bs-front-btn",
+        attr: { type: "button" },
+      });
+      const coverBox = btn.createDiv({ cls: "wf-bs-front-cover" });
+      coverBox.setCssProps({ "--wf-bs-accent": entry.spineColor });
+      this.renderCoverVisual(coverBox, entry);
+      const thread = coverBox.createDiv({ cls: "wf-bs-cover-thread" });
+      const threadFill = thread.createDiv({ cls: "wf-bs-cover-thread-fill" });
+      threadFill.setCssProps({ "--wf-bs-progress": `${entry.progressPct}%` });
+
+      const cap = btn.createDiv({ cls: "wf-bs-front-cap" });
+      cap.createSpan({ cls: "wf-bs-front-cap-title", text: entry.title });
+      cap.createSpan({
+        cls: "wf-bs-front-cap-meta",
+        text: `${formatBadgeLabel(entry)} · ${entry.progressPct}%`,
+      });
+
+      btn.addEventListener("click", () => {
+        if (this.selectedId === entry.bookId && !Platform.isMobile) {
+          void this.openEntry(entry);
+          return;
+        }
+        this.selectBook(entry.bookId, true);
+      });
+      return;
+    }
+
+    const isOpen = entry.bookId === this.openSpineId;
+    const slot = container.createDiv({
+      cls: isOpen ? "wf-bs-book3d-slot is-open" : "wf-bs-book3d-slot",
+    });
+    slot.setCssProps({
+      "--wf-bs-bh": `${entry.spineHeight}px`,
+      "--wf-bs-bw": `${entry.spineWidth}px`,
+      "--wf-bs-spine-bg": entry.spineColor,
+    });
+
+    slot.createDiv({
+      cls: "wf-bs-spine-tooltip",
+      text: `${entry.title} · ${formatBadgeLabel(entry)} · ${entry.progressPct}%`,
+    });
+
+    const btn = slot.createEl("button", {
+      cls: "wf-bs-book3d-btn",
+      attr: { type: "button", "aria-label": entry.title },
+    });
+
+    const spine = btn.createDiv({ cls: "wf-bs-book3d-spine" });
+    spine.createSpan({ cls: "wf-bs-spine-kind", text: formatBadgeLabel(entry) });
+    spine.createSpan({ cls: "wf-bs-spine-title", text: entry.title });
+    spine.createSpan({ cls: "wf-bs-spine-pct", text: `${entry.progressPct}%` });
+
+    const front = btn.createDiv({ cls: "wf-bs-book3d-front" });
+    front.setCssProps({ "--wf-bs-accent": entry.spineColor });
+    this.renderCoverVisual(front, entry);
+    const thread = front.createDiv({ cls: "wf-bs-cover-thread" });
+    const threadFill = thread.createDiv({ cls: "wf-bs-cover-thread-fill" });
+    threadFill.setCssProps({ "--wf-bs-progress": `${entry.progressPct}%` });
+
+    btn.addEventListener("click", () => {
+      if (this.openSpineId === entry.bookId && this.selectedId === entry.bookId) {
+        void this.openEntry(entry);
+        return;
+      }
+      this.openSpineId = entry.bookId;
+      this.selectBook(entry.bookId, true);
+    });
+  }
+
+  private renderCoverVisual(container: HTMLElement, entry: ShelfEntry): void {
+    const cached = this.detailsCache.get(entry.bookId);
+    if (cached?.coverUrl) {
+      container.createEl("img", {
+        cls: "wf-bs-cover-img",
+        attr: { src: cached.coverUrl, alt: entry.title },
+      });
+      return;
+    }
+
+    const typo = container.createDiv({ cls: "wf-bs-typo-cover" });
+    typo.setCssProps({ "--wf-bs-accent": entry.spineColor });
+    typo.createDiv({ cls: "wf-bs-typo-band" });
+    typo.createDiv({ cls: "wf-bs-typo-seal", text: formatBadgeLabel(entry) });
+    typo.createDiv({ cls: "wf-bs-typo-title", text: entry.title });
+    typo.createDiv({
+      cls: "wf-bs-typo-foot",
+      text: entry.author || formatRelativeTime(entry.lastReadAt),
+    });
+  }
+
+  private selectBook(bookId: string, openDrawerOnNarrow: boolean): void {
+    this.selectedId = bookId;
+    if (openDrawerOnNarrow) this.drawerOpen = true;
+    this.renderBody();
+  }
+
+  private renderInspector(): void {
+    if (!this.inspectorEl) return;
+    this.inspectorEl.empty();
+
+    this.inspectorEl.createDiv({ cls: "wf-bs-drag-handle" });
+
+    const head = this.inspectorEl.createDiv({ cls: "wf-bs-insp-head" });
+    head.createSpan({ cls: "wf-bs-kicker", text: t("shelf.detailsTitle") });
+    const entry = this.entries.find((e) => e.bookId === this.selectedId) ?? null;
+    const headRight = head.createDiv({ cls: "wf-bs-insp-head-right" });
+    if (entry) {
+      headRight.createSpan({ cls: "wf-bs-insp-time", text: formatRelativeTime(entry.lastReadAt) });
+    }
+    const closeBtn = headRight.createEl("button", {
+      cls: "wf-bs-link-btn wf-bs-insp-close",
+      text: "✕",
+      attr: { type: "button", "aria-label": t("reader.tocClose") },
+    });
+    closeBtn.addEventListener("click", () => {
+      this.drawerOpen = false;
+      this.syncDrawerState();
+    });
+
+    if (!entry) {
+      this.inspectorEl.createDiv({ cls: "wf-bs-insp-empty", text: t("shelf.detailsEmpty") });
+      return;
+    }
+
+    const seq = ++this.detailsSeq;
+    const cached = this.detailsCache.get(entry.bookId);
+    if (!cached) {
+      const record = this.plugin.getBookRecord(entry.bookId);
+      void resolveBookDetails(this.app, entry, record).then((details) => {
+        if (seq !== this.detailsSeq) return;
+        this.detailsCache.set(entry.bookId, details);
+        if (
+          record &&
+          (details.extractedBlurb !== record.shelf?.extractedBlurb ||
+            details.extractedAuthor !== record.shelf?.extractedAuthor)
+        ) {
+          void this.plugin.updateBookShelfMeta(entry.bookId, {
+            extractedAuthor: details.extractedAuthor,
+            extractedBlurb: details.extractedBlurb,
+            extractedMtime: details.extractedMtime,
+          });
+        }
+        this.renderInspector();
+      });
+    }
+
+    const hero = this.inspectorEl.createDiv({ cls: "wf-bs-insp-hero" });
+    const cover = hero.createDiv({ cls: "wf-bs-insp-cover" });
+    this.renderCoverVisual(cover, entry);
+
+    const heroText = hero.createDiv({ cls: "wf-bs-insp-hero-text" });
+    heroText.createEl("h2", { cls: "wf-bs-insp-title", text: entry.title });
+    const authorText = cached?.author || entry.author;
+    if (authorText) {
+      heroText.createDiv({ cls: "wf-bs-insp-author", text: authorText });
+    }
+    heroText.createSpan({ cls: "wf-bs-engine-tag", text: engineLabel(entry) });
+
+    const tabs = this.inspectorEl.createDiv({ cls: "wf-bs-insp-tabs" });
+    const tocCount = cached?.toc.length ?? 0;
+    const tabDefs: Array<{ id: InspectorTab; label: string }> = [
+      { id: "info", label: t("shelf.tabSummary") },
+      { id: "toc", label: tocCount > 0 ? `${t("reader.tocTitle")} (${tocCount})` : t("reader.tocTitle") },
+      { id: "edit", label: t("shelf.tabEdit") },
+    ];
+    for (const def of tabDefs) {
+      const btn = tabs.createEl("button", {
+        cls: this.inspectorTab === def.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        text: def.label,
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        this.inspectorTab = def.id;
+        this.renderInspector();
+      });
+    }
+
+    if (this.inspectorTab === "info") {
+      const blurbText = cached?.blurb || entry.blurb || t("shelf.loadingMeta");
+      this.inspectorEl.createDiv({ cls: "wf-bs-insp-blurb", text: blurbText });
+      if (cached?.sourceNote) {
+        this.inspectorEl.createDiv({ cls: "wf-bs-provenance", text: cached.sourceNote });
+      }
+
+      const kv = this.inspectorEl.createDiv({ cls: "wf-bs-meta-kv" });
+      const shelfName =
+        this.plugin.getShelves().find((s) => s.id === entry.shelfId)?.name ?? t("shelf.unclassified");
+      const addKv = (label: string, val: string) => {
+        const cell = kv.createDiv({ cls: "wf-bs-kv-cell" });
+        cell.createEl("b", { text: label });
+        cell.createSpan({ text: val });
+      };
+      addKv(t("shelf.categoryLabel"), shelfName);
+      addKv(t("shelf.progressLabel"), `${entry.progressPct}%`);
+      addKv(t("shelf.marksLabel"), `${entry.annotationCount} · ${entry.bookmarkCount}`);
+      addKv(t("shelf.pathLabel"), entry.path);
+
+      const actions = this.inspectorEl.createDiv({ cls: "wf-bs-insp-actions" });
+      const openBtn = actions.createEl("button", {
+        cls: "wf-bs-btn-primary",
+        text: openButtonLabel(entry),
+        attr: { type: "button" },
+      });
+      openBtn.addEventListener("click", () => {
+        void this.openEntry(entry);
+      });
+
+      const pinBtn = actions.createEl("button", {
+        cls: "wf-bs-btn-ghost",
+        text: entry.onDesk ? t("shelf.removeFromRecent") : t("shelf.pinToRecent"),
+        attr: { type: "button" },
+      });
+      pinBtn.addEventListener("click", () => {
+        void this.plugin.updateBookShelfMeta(entry.bookId, { onDesk: !entry.onDesk }).then(() => {
+          this.refresh();
+        });
+      });
+      return;
+    }
+
+    if (this.inspectorTab === "toc") {
+      if (cached?.sourceNote) {
+        this.inspectorEl.createDiv({ cls: "wf-bs-provenance", text: cached.sourceNote });
+      }
+      const tocList = this.inspectorEl.createDiv({ cls: "wf-bs-toc-list" });
+      const items = cached?.toc ?? [];
+      if (items.length === 0) {
+        tocList.createDiv({ cls: "wf-bs-insp-empty", text: t("shelf.tocUnavailable") });
+      } else {
+        for (const item of items) {
+          const row = tocList.createEl("button", {
+            cls: "wf-bs-toc-row",
+            attr: { type: "button" },
+          });
+          row.createSpan({ cls: "wf-bs-toc-label", text: item.label });
+          row.createSpan({ cls: "wf-bs-toc-sub", text: item.sub });
+          row.addEventListener("click", () => {
+            void this.openEntry(entry, item.chapterIndex);
+          });
+        }
+      }
+      const openBtn = this.inspectorEl.createEl("button", {
+        cls: "wf-bs-btn-primary",
+        text: openButtonLabel(entry),
+        attr: { type: "button" },
+      });
+      openBtn.addEventListener("click", () => {
+        void this.openEntry(entry);
+      });
+      return;
+    }
+
+    // Edit tab
+    const catField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    catField.createEl("label", { text: t("shelf.categoryLabel") });
+    const catSelect = catField.createEl("select");
+    catSelect.createEl("option", { value: "", text: t("shelf.unclassified") });
+    for (const s of this.plugin.getShelves()) {
+      const opt = catSelect.createEl("option", { value: s.id, text: s.name });
+      if (s.id === entry.shelfId) opt.selected = true;
+    }
+
+    const titleField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    titleField.createEl("label", { text: t("shelf.fieldTitle") });
+    const titleInput = titleField.createEl("input", { attr: { type: "text", value: entry.title } });
+
+    const authorField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    authorField.createEl("label", { text: t("shelf.fieldAuthor") });
+    const authorInput = authorField.createEl("input", {
+      attr: { type: "text", value: cached?.author || entry.author },
+    });
+
+    const coverField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    coverField.createEl("label", { text: t("shelf.fieldCover") });
+    const coverInput = coverField.createEl("input", {
+      attr: { type: "text", value: entry.coverPath, placeholder: "Attachments/cover.jpg" },
+    });
+
+    const blurbField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    blurbField.createEl("label", { text: t("shelf.fieldBlurb") });
+    const blurbInput = blurbField.createEl("textarea");
+    blurbInput.value = cached?.blurb || entry.blurb || "";
+
+    const swatchField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
+    swatchField.createEl("label", { text: t("shelf.fieldColor") });
+    const swatchRow = swatchField.createDiv({ cls: "wf-bs-swatch-row" });
+    let pickedColor = entry.spineColor;
+    const swatchButtons: HTMLButtonElement[] = [];
+    for (const hex of SWATCH_COLORS) {
+      const sw = swatchRow.createEl("button", {
+        cls: hex === pickedColor ? "wf-bs-swatch is-active" : "wf-bs-swatch",
+        attr: { type: "button", "aria-label": hex },
+      });
+      sw.setCssProps({ "--wf-bs-swatch": hex });
+      sw.addEventListener("click", () => {
+        pickedColor = hex;
+        for (const b of swatchButtons) b.classList.remove("is-active");
+        sw.classList.add("is-active");
+      });
+      swatchButtons.push(sw);
+    }
+
+    const editBtns = this.inspectorEl.createDiv({ cls: "wf-bs-edit-actions" });
+    const saveBtn = editBtns.createEl("button", {
+      cls: "wf-bs-btn-primary",
+      text: t("anno.noteSave"),
+      attr: { type: "button" },
+    });
+    saveBtn.addEventListener("click", () => {
+      void this.plugin
+        .updateBookShelfMeta(entry.bookId, {
+          shelfId: catSelect.value,
+          customTitle: titleInput.value.trim(),
+          customAuthor: authorInput.value.trim(),
+          customCoverPath: coverInput.value.trim(),
+          customBlurb: blurbInput.value.trim(),
+          spineColor: pickedColor,
+        })
+        .then(() => {
+          this.inspectorTab = "info";
+          new Notice(t("shelf.savedNotice"));
+          this.refresh();
+        });
+    });
+
+    const removeBtn = editBtns.createEl("button", {
+      cls: "wf-bs-btn-ghost wf-bs-danger",
+      text: t("shelf.removeFromShelf"),
+      attr: { type: "button" },
+    });
+    removeBtn.addEventListener("click", () => {
+      void this.plugin.removeBookFromShelf(entry.bookId).then(() => {
+        this.drawerOpen = false;
+        new Notice(t("shelf.removedNotice"));
+        this.refresh();
+      });
+    });
+  }
+
+  private renderEmptyState(parent: HTMLElement): void {
+    const wrap = parent.createDiv({ cls: "wf-bs-empty-study" });
+    wrap.createEl("h2", { text: t("shelf.emptyHeadline") });
+    wrap.createEl("p", { text: t("shelf.emptySub") });
+
+    const cards = wrap.createDiv({ cls: "wf-bs-empty-cards" });
+    const c1 = cards.createEl("button", { cls: "wf-bs-empty-card", attr: { type: "button" } });
+    c1.createEl("strong", { text: t("shelf.emptyCardMdTitle") });
+    c1.createSpan({ text: t("shelf.emptyCardMdDesc") });
+    c1.addEventListener("click", () => this.openPicker("md"));
+
+    const c2 = cards.createEl("button", { cls: "wf-bs-empty-card", attr: { type: "button" } });
+    c2.createEl("strong", { text: t("shelf.emptyCardEbookTitle") });
+    c2.createSpan({ text: t("shelf.emptyCardEbookDesc") });
+    c2.addEventListener("click", () => this.openPicker("ebooks"));
+  }
+
+  private openPicker(tab: "md" | "collections" | "ebooks"): void {
+    new ShelfPickerModal(
+      this.app,
+      this.plugin,
+      (picked) => {
+        void this.plugin
+          .addBookToShelf(picked.bookId, picked.title, picked.shelfId)
+          .then(() => {
+            this.selectedId = picked.bookId;
+            this.refresh();
+          });
+      },
+      tab
+    ).open();
+  }
+
+  private async openEntry(entry: ShelfEntry, chapterIndex?: number): Promise<void> {
+    if (entry.canOpenInReader) {
+      if (typeof chapterIndex === "number" && (entry.format === "folder" || entry.format === "moc")) {
+        await this.plugin.updateBookShelfMeta(entry.bookId, {});
+      }
+      await this.plugin.openBookById(entry.bookId);
+      return;
+    }
+    await this.plugin.openBookById(entry.bookId);
+  }
+}

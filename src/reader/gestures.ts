@@ -93,9 +93,23 @@ export function createReaderScope(
   ) => {
     scope.register(modifiers, key, (event: KeyboardEvent) => {
       if (!allowInEditable && isEditableTarget(event.target)) return;
+      const lb = host.getLightbox?.();
+      if (lb?.isOpen()) {
+        if (key === "Escape") {
+          event.preventDefault();
+          lb.close(true);
+        }
+        return false;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[role='slider']")
+      ) {
+        return;
+      }
       if (
         ignoreButtons &&
-        event.target instanceof HTMLElement &&
+        event.target instanceof Element &&
         event.target.closest("button, [role='button'], a, .wf-reader-fn")
       ) {
         return;
@@ -384,7 +398,7 @@ export class ReaderGestureController {
   }
 
   private onWheel(event: WheelEvent): void {
-    const target = event.target instanceof HTMLElement ? event.target : null;
+    const target = event.target instanceof Element ? event.target : null;
     if (
       this.host.getLightbox?.()?.isOpen() ||
       this.host.getTocRail()?.contains(target) ||
@@ -411,8 +425,9 @@ export class ReaderGestureController {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
     const aaPop = this.host.getAppearancePopover?.();
-    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+    if (aaPop?.isOpen() && !aaPop.contains(event.target) && !target?.closest(".wf-reader-aa-btn")) {
       this.lastOverlayDismissAt = Date.now();
       aaPop.close();
       return;
@@ -449,7 +464,6 @@ export class ReaderGestureController {
     ) {
       return;
     }
-    const target = event.target instanceof HTMLElement ? event.target : null;
     if (
       target?.closest(
         "a, button, input, textarea, select, summary, label, video, audio, .callout-fold, .callout-title, .wf-reader-status, .wf-md-toc-host, .wf-reader-toc, .wf-reader-fn-pop, .wf-reader-aa-pop, .wf-reader-search, .wf-reader-fn, .wf-anno-topbar, .wf-anno-float, .wf-anno-note-pop, .wf-anno-drawer"
@@ -540,7 +554,7 @@ export class ReaderGestureController {
     this.pointerCurlDrag = null;
     const viewport = this.host.getViewportEl();
     const pageTurn = this.host.getPageTurn();
-    viewport?.classList.remove("wf-curl-dragging", "wf-search-open");
+    viewport?.classList.remove("wf-curl-dragging");
     try {
       if (viewport?.hasPointerCapture(event.pointerId)) {
         viewport.releasePointerCapture(event.pointerId);
@@ -572,7 +586,7 @@ export class ReaderGestureController {
     const drag = this.pointerCurlDrag;
     if (!drag) return;
     this.pointerCurlDrag = null;
-    this.host.getViewportEl()?.classList.remove("wf-curl-dragging", "wf-search-open");
+    this.host.getViewportEl()?.classList.remove("wf-curl-dragging");
     if (drag.active) {
       this.host.getPageTurn()?.finishInteractiveCurl(false);
     }
@@ -587,15 +601,20 @@ export class ReaderGestureController {
     }
     if (Date.now() - this.lastTouchAt < 650) return;
 
-    const target = event.target instanceof HTMLElement ? event.target : null;
+    const target = event.target instanceof Element ? event.target : null;
     const aaPop = this.host.getAppearancePopover?.();
-    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+    if (aaPop?.isOpen() && !aaPop.contains(event.target) && !target?.closest(".wf-reader-aa-btn")) {
       this.lastOverlayDismissAt = Date.now();
       aaPop.close();
       return;
     }
     const annotations = this.host.getAnnotationSession();
     if (annotations?.contains(target)) {
+      return;
+    }
+    if (annotations?.isDrawerOpen()) {
+      this.lastOverlayDismissAt = Date.now();
+      annotations.closeDrawer(false);
       return;
     }
 
@@ -697,6 +716,7 @@ export class ReaderGestureController {
     const annotations = this.host.getAnnotationSession();
     this.hadOverlayOnTouchStart = Boolean(
       annotations?.isNotePopoverOpen() ||
+        annotations?.isDrawerOpen() ||
         this.host.getAppearancePopover?.()?.isOpen() ||
         this.host.getFootnotePopover()?.isOpen() ||
         this.host.getTocRail()?.isOpen() ||
@@ -715,7 +735,7 @@ export class ReaderGestureController {
       this.cancelTouches();
       return;
     }
-    const target = event.target instanceof HTMLElement ? event.target : null;
+    const target = event.target instanceof Element ? event.target : null;
     if (
       annotations?.isPenMode() ||
       annotations?.contains(target) ||
@@ -901,10 +921,11 @@ export class ReaderGestureController {
       return;
     }
 
+    const touchTarget = event.target instanceof Element ? event.target : null;
     const tocRail = this.host.getTocRail();
     const footnotePopover = this.host.getFootnotePopover();
     const aaPop = this.host.getAppearancePopover?.();
-    if (aaPop?.isOpen() && !aaPop.contains(event.target)) {
+    if (aaPop?.isOpen() && !aaPop.contains(event.target) && !touchTarget?.closest(".wf-reader-aa-btn")) {
       this.lastOverlayDismissAt = Date.now();
       aaPop.close();
       return;
@@ -913,7 +934,12 @@ export class ReaderGestureController {
 
     if (!drag.horizontal && Math.abs(dx) < DRAG_CLAIM_PX && Math.abs(dy) < DRAG_CLAIM_PX && dt < 300) {
       paginator.applyTransform(true);
-      const target = event.target instanceof HTMLElement ? event.target : null;
+      const target = touchTarget;
+      if (annotations?.isDrawerOpen() && !annotations.contains(target)) {
+        this.lastOverlayDismissAt = Date.now();
+        annotations.closeDrawer(false);
+        return;
+      }
       if (tocRail?.isOpen() && !tocRail.contains(target)) {
         this.lastOverlayDismissAt = Date.now();
         tocRail.close(false);

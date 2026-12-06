@@ -37,6 +37,7 @@ interface AttachedMdToc {
   widget: TocRailWidget<MarkdownHeadingItem>;
   headings: MarkdownHeadingItem[];
   signature: string;
+  spanSignature: string;
   activeIndex: number;
   previewCache: Map<number, TocPreviewData>;
   scrollRaf: number | null;
@@ -79,6 +80,7 @@ function sliceLinesWindow(raw: string, startLine: number, windowLines: number): 
 export class MarkdownTocController {
   private readonly attached = new Map<MarkdownView, AttachedMdToc>();
   private readonly eventRefs: EventRef[] = [];
+  private metadataCacheRef: EventRef | null = null;
   private refreshRaf: number | null = null;
 
   constructor(private readonly plugin: WaitforitCompanionPlugin) {}
@@ -87,25 +89,24 @@ export class MarkdownTocController {
     this.eventRefs.push(
       this.plugin.app.workspace.on("layout-change", () => this.scheduleRefreshAll()),
       this.plugin.app.workspace.on("active-leaf-change", () => this.scheduleRefreshAll()),
-      this.plugin.app.workspace.on("file-open", () => this.scheduleRefreshAll()),
-      this.plugin.app.metadataCache.on("changed", (file) => {
-        for (const [view, entry] of this.attached) {
-          if (view.file === file) {
-            this.refreshView(view, entry.widget.isModalOpen());
-          }
-        }
-        this.scheduleRefreshAll();
-      })
+      this.plugin.app.workspace.on("file-open", () => this.scheduleRefreshAll())
     );
+    this.metadataCacheRef = this.plugin.app.metadataCache.on("changed", (file) => {
+      for (const [view, entry] of this.attached) {
+        if (view.file === file) {
+          this.refreshView(view, entry.widget.isModalOpen());
+        }
+      }
+      this.scheduleRefreshAll();
+    });
     this.refreshAll();
   }
 
   syncEnabled(): void {
-    if (!this.plugin.settings.enableMarkdownToc) {
-      for (const [view, entry] of Array.from(this.attached.entries())) {
-        if (!entry.widget.isModalOpen()) {
-          this.detachView(view);
-        }
+    const pos = this.plugin.settings.tocPosition;
+    if (pos === "hidden") {
+      for (const view of Array.from(this.attached.keys())) {
+        this.detachView(view);
       }
       return;
     }
@@ -126,6 +127,7 @@ export class MarkdownTocController {
   }
 
   toggleActiveCard(): boolean {
+    if (this.plugin.settings.tocPosition === "hidden") return false;
     const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view || !view.file) return false;
 
@@ -152,6 +154,14 @@ export class MarkdownTocController {
   }
 
   refreshAll(): void {
+    const pos = this.plugin.settings.tocPosition;
+    if (pos === "hidden") {
+      for (const view of Array.from(this.attached.keys())) {
+        this.detachView(view);
+      }
+      return;
+    }
+
     const activeViews = new Set<MarkdownView>();
     for (const leaf of this.plugin.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
@@ -159,9 +169,7 @@ export class MarkdownTocController {
       activeViews.add(view);
       const existing = this.attached.get(view);
       const modalOpen = existing?.widget.isModalOpen() ?? false;
-      if (this.plugin.settings.enableMarkdownToc || modalOpen) {
-        this.refreshView(view, modalOpen);
-      }
+      this.refreshView(view, modalOpen);
     }
 
     for (const view of Array.from(this.attached.keys())) {
@@ -180,7 +188,13 @@ export class MarkdownTocController {
     const lastLine = sections && sections.length > 0 ? sections[sections.length - 1].position.end.line : 0;
     return raw.map((h, i) => {
       const startLine = h.position.start.line;
-      const nextLine = i + 1 < raw.length ? raw[i + 1].position.start.line : Math.max(lastLine + 1, startLine + 1);
+      let nextLine = Math.max(lastLine + 1, startLine + 1);
+      for (let j = i + 1; j < raw.length; j++) {
+        if (raw[j].level <= h.level) {
+          nextLine = raw[j].position.start.line;
+          break;
+        }
+      }
       return {
         text: cleanHeadingLabel(h.heading),
         level: h.level,
@@ -195,7 +209,8 @@ export class MarkdownTocController {
       this.detachView(view);
       return;
     }
-    if (!this.plugin.settings.enableMarkdownToc && !forceMountForModal) {
+    const pos = this.plugin.settings.tocPosition;
+    if (pos === "hidden") {
       this.detachView(view);
       return;
     }
@@ -206,7 +221,8 @@ export class MarkdownTocController {
       return;
     }
 
-    const sig = `${view.file.path}:${headings.map((h) => `${h.level}:${h.line}:${h.span ?? 0}:${h.text}`).join("|")}`;
+    const sig = `${view.file.path}:${headings.map((h) => `${h.level}:${h.line}:${h.text}`).join("|")}`;
+    const spanSig = headings.map((h) => h.span ?? 0).join(",");
     let entry = this.attached.get(view);
     if (entry && !entry.widget.hostEl.isConnected) {
       this.detachView(view);
@@ -216,14 +232,21 @@ export class MarkdownTocController {
       entry = this.createEntry(view);
       this.attached.set(view, entry);
     }
+    entry.widget.setSide(pos);
 
     if (entry.signature !== sig) {
       entry.signature = sig;
+      entry.spanSignature = spanSig;
       entry.headings = headings;
       entry.previewCache.clear();
       entry.activeIndex = this.computeActiveHeadingIndex(entry);
       entry.widget.setEntries(headings, entry.activeIndex);
     } else {
+      if (entry.spanSignature !== spanSig) {
+        entry.spanSignature = spanSig;
+        entry.headings = headings;
+        entry.widget.updateEntrySpans(headings);
+      }
       this.syncActiveHeading(entry);
     }
   }
@@ -238,6 +261,7 @@ export class MarkdownTocController {
       boundsEl: view.contentEl,
       cardClass: "wf-toc-card",
       listClass: "wf-reader-toc-list",
+      side: this.plugin.settings.tocPosition === "right" ? "right" : "left",
       onSelect: (_heading, index) => {
         this.jumpToHeading(entry, index);
         if (entry.widget.isModalOpen()) {
@@ -246,7 +270,7 @@ export class MarkdownTocController {
       },
       getPreview: (heading, index) => this.getSectionPreview(entry, heading, index),
       onClose: () => {
-        if (!this.plugin.settings.enableMarkdownToc) {
+        if (this.plugin.settings.tocPosition === "hidden") {
           this.detachView(view);
         }
       },
@@ -257,6 +281,7 @@ export class MarkdownTocController {
       widget,
       headings: [],
       signature: "",
+      spanSignature: "",
       activeIndex: -1,
       previewCache: new Map(),
       scrollRaf: null,
@@ -378,7 +403,7 @@ export class MarkdownTocController {
 
   private closeCard(entry: AttachedMdToc): void {
     entry.widget.close(false, true);
-    if (!this.plugin.settings.enableMarkdownToc) {
+    if (this.plugin.settings.tocPosition === "hidden") {
       this.detachView(entry.view);
     }
   }
@@ -544,6 +569,10 @@ export class MarkdownTocController {
       this.plugin.app.workspace.offref(ref);
     }
     this.eventRefs.length = 0;
+    if (this.metadataCacheRef) {
+      this.plugin.app.metadataCache.offref(this.metadataCacheRef);
+      this.metadataCacheRef = null;
+    }
     for (const view of Array.from(this.attached.keys())) {
       this.detachView(view);
     }

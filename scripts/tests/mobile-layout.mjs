@@ -52,7 +52,11 @@ export async function runMobileLayoutSuite(openPage) {
       toc.textContent = "TOC";
       actions.appendChild(aa);
       actions.appendChild(toc);
+      const center = document.createElement("div");
+      center.className = "wf-reader-status-center";
+      center.innerHTML = "<span class='wf-reader-meta-label'>Section</span><span class='wf-reader-remaining'>≈ 4 min left</span>";
       status.appendChild(group);
+      status.appendChild(center);
       status.appendChild(actions);
 
       const drawer = document.createElement("div");

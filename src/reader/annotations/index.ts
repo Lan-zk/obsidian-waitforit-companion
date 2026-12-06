@@ -149,8 +149,11 @@ export function extractAnnotationsIndex(
     });
   }
 
-  // Scan standalone `[^r-N]` (or all footnotes if requested) outside code fences / definitions
+  // Scan standalone `[^r-N]` (or all footnotes if requested) outside code fences / math / footnote defs
   let fence: FenceState | null = null;
+  let inMathBlock = false;
+  let inFootnoteDef = false;
+  let footnoteSawBlank = false;
   for (let li = startLine; li < lines.length; li++) {
     const lineObj = lines[li];
     const lineText = lineObj.text;
@@ -163,54 +166,104 @@ export function extractAnnotationsIndex(
       fence = step;
       continue;
     }
-    if (fence || FN_DEF_RE.test(lineText) || !lineText.includes("[^")) continue;
+    if (fence) continue;
 
-    const parts = lineText.split(/(`+[^`]*`+)/);
-    let col = 0;
-    for (let p = 0; p < parts.length; p++) {
-      const part = parts[p];
-      if (p % 2 === 0) {
-        const re = /\[\^([^\]\s]+)\](?!:)/g;
-        let m: RegExpExecArray | null;
-        while ((m = re.exec(part)) !== null) {
-          const label = m[1];
-          const isReaderNote = /^r-\d+$/.test(label);
-          if (!isReaderNote && !options.includeAllFootnotes) continue;
-          if (attachedLabels.has(label)) continue;
+    if (/^ {0,3}\$\$/.test(lineText)) {
+      const trimmed = lineText.trim();
+      if (!inMathBlock && trimmed.length > 2 && trimmed.endsWith("$$")) continue;
+      inMathBlock = !inMathBlock;
+      continue;
+    }
+    if (inMathBlock) continue;
 
-          const noteText = fnMeta.notes.get(label) ?? "";
-          if (!noteText.trim()) continue;
-          attachedLabels.add(label);
+    if (FN_DEF_RE.test(lineText)) {
+      inFootnoteDef = true;
+      footnoteSawBlank = false;
+      continue;
+    }
+    if (inFootnoteDef) {
+      if (/^\s*$/.test(lineText)) {
+        footnoteSawBlank = true;
+        continue;
+      }
+      if (/^(?:\t| {4})\s*\S/.test(lineText) || (!footnoteSawBlank && !/^\s*(?:#{1,6}\s|>|[-*+]\s|\d{1,9}[.)]\s)/.test(lineText))) {
+        footnoteSawBlank = false;
+        continue;
+      }
+      inFootnoteDef = false;
+    }
+    if (!lineText.includes("[^")) continue;
 
-          const rawStart = lineObj.start + col + m.index;
-          const rawEnd = rawStart + m[0].length;
-          const ctx = findContextQuoteForOffset(rawMarkdown, map, rawStart);
-          const heading = findNearestHeading(headings, rawStart);
-          seq += 1;
-          records.push({
-            id: `ann-${seq}`,
-            kind: "note",
-            color: null,
-            quote: ctx.quote,
-            noteText,
-            footnoteLabel: label,
-            heading: heading?.text ?? null,
-            headingLine: heading?.line ?? null,
-            line: li,
-            rawStart,
-            rawEnd,
-            hint: ctx.hint,
-            anchor: {
-              v: 1,
-              quote: ctx.quote.slice(0, 96),
-              prefix: ctx.prefix,
-              hint: ctx.hint,
-            },
-            ...(options.filePath ? { filePath: options.filePath } : {}),
-          });
+    let pos = 0;
+    while (pos < lineText.length) {
+      if (lineText[pos] === "\\") {
+        pos += 2;
+        continue;
+      }
+      if (lineText[pos] === "`") {
+        let run = 0;
+        while (pos + run < lineText.length && lineText[pos + run] === "`") run += 1;
+        let close = pos + run;
+        let found = -1;
+        while (close <= lineText.length - run) {
+          if (lineText.slice(close, close + run) === "`".repeat(run) && lineText[close + run] !== "`") {
+            found = close;
+            break;
+          }
+          close += 1;
+        }
+        pos = found >= 0 ? found + run : pos + run;
+        continue;
+      }
+      if (lineText.startsWith("%%", pos)) {
+        const close = lineText.indexOf("%%", pos + 2);
+        if (close >= 0) {
+          pos = close + 2;
+          continue;
         }
       }
-      col += part.length;
+      if (lineText.startsWith("[^", pos)) {
+        const m = lineText.slice(pos).match(/^\[\^([^\]\s]+)\](?!:)/);
+        if (m) {
+          const label = m[1];
+          const isReaderNote = /^r-\d+$/.test(label);
+          if ((isReaderNote || options.includeAllFootnotes) && !attachedLabels.has(label)) {
+            const noteText = fnMeta.notes.get(label) ?? "";
+            if (noteText.trim()) {
+              attachedLabels.add(label);
+              const rawStart = lineObj.start + pos;
+              const rawEnd = rawStart + m[0].length;
+              const ctx = findContextQuoteForOffset(rawMarkdown, map, rawStart);
+              const heading = findNearestHeading(headings, rawStart);
+              seq += 1;
+              records.push({
+                id: `ann-${seq}`,
+                kind: "note",
+                color: null,
+                quote: ctx.quote,
+                noteText,
+                footnoteLabel: label,
+                heading: heading?.text ?? null,
+                headingLine: heading?.line ?? null,
+                line: li,
+                rawStart,
+                rawEnd,
+                hint: ctx.hint,
+                anchor: {
+                  v: 1,
+                  quote: ctx.quote.slice(0, 96),
+                  prefix: ctx.prefix,
+                  hint: ctx.hint,
+                },
+                ...(options.filePath ? { filePath: options.filePath } : {}),
+              });
+            }
+          }
+          pos += m[0].length;
+          continue;
+        }
+      }
+      pos += 1;
     }
   }
 
@@ -274,7 +327,7 @@ export function renderAnnotationsDigest(
 
   const lines: string[] = [
     "---",
-    `source: "${meta.sourceLink.replace(/"/g, '\\"')}"`,
+    `source: "${meta.sourceLink.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`,
     `exported_at: "${exportedAt}"`,
     `annotation_count: ${records.length}`,
     "waitforit_digest: true",
@@ -288,11 +341,11 @@ export function renderAnnotationsDigest(
     return lines.join("\n");
   }
 
-  const multiFile = new Set(records.map((rec) => rec.filePath ?? "")).size > 1;
+  const multiFile = Boolean(meta.multiFile) || new Set(records.map((rec) => rec.filePath ?? "")).size > 1;
   const groups = new Map<string, { title: string; items: AnnotationRecord[] }>();
   for (const rec of records) {
     const heading = rec.heading?.trim() || "";
-    const key = `${rec.filePath ?? ""} ${heading}`;
+    const key = `${rec.filePath ?? ""}:${rec.headingLine ?? -1}:${heading}`;
     const sectionTitle = heading || untitled;
     const title = multiFile
       ? `${(rec.filePath ?? "").split("/").pop()?.replace(/\.md$/i, "") ?? ""} · ${sectionTitle}`

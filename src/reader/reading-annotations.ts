@@ -168,7 +168,16 @@ export class AnnotationSession {
     return this.drawer.isOpen();
   }
 
+  closeDrawer(refocus = false): void {
+    this.drawer.close(refocus);
+  }
+
+  async refreshDrawerIfOpen(): Promise<void> {
+    await this.drawer.refreshIfOpen();
+  }
+
   toggleDrawer(): void {
+    if (!this.isEnabled()) return;
     this.drawer.toggle();
   }
 
@@ -432,7 +441,6 @@ export class AnnotationSession {
         failureReason = match.reason;
         return raw;
       }
-      void inspectAnnotationState(map, match);
       return transform(raw, match);
     });
 
@@ -498,6 +506,7 @@ export class AnnotationSession {
 interface AttachedReadingView {
   view: MarkdownView;
   readingViewEl: HTMLElement;
+  lastFilePath: string;
   session: AnnotationSession;
   cleanup: () => void;
 }
@@ -524,6 +533,7 @@ function resolveReadingViewFootnoteLabel(marker: HTMLElement, rawMarkdown: strin
 export class ReadingAnnotationController {
   private readonly attached = new Map<MarkdownView, AttachedReadingView>();
   private readonly eventRefs: EventRef[] = [];
+  private readonly vaultRefs: EventRef[] = [];
   private refreshRaf: number | null = null;
 
   constructor(private readonly plugin: WaitforitCompanionPlugin) {}
@@ -533,6 +543,15 @@ export class ReadingAnnotationController {
       this.plugin.app.workspace.on("layout-change", () => this.scheduleRefreshAll()),
       this.plugin.app.workspace.on("active-leaf-change", () => this.scheduleRefreshAll()),
       this.plugin.app.workspace.on("file-open", () => this.scheduleRefreshAll())
+    );
+    this.vaultRefs.push(
+      this.plugin.app.vault.on("modify", (file) => {
+        for (const entry of this.attached.values()) {
+          if (entry.view.file?.path === file.path) {
+            entry.session.refreshDrawerIfOpen();
+          }
+        }
+      })
     );
     this.refreshAll();
   }
@@ -620,6 +639,10 @@ export class ReadingAnnotationController {
       activePreviewViews.add(view);
       const existing = this.attached.get(view);
       if (existing && existing.readingViewEl === readingViewEl && readingViewEl.isConnected) {
+        if (existing.lastFilePath !== view.file.path) {
+          existing.lastFilePath = view.file.path;
+          existing.session.refreshDrawerIfOpen();
+        }
         continue;
       }
       if (existing) this.detachView(view);
@@ -751,7 +774,13 @@ export class ReadingAnnotationController {
       session.destroy();
     };
 
-    this.attached.set(view, { view, readingViewEl, session, cleanup });
+    this.attached.set(view, {
+      view,
+      readingViewEl,
+      lastFilePath: view.file?.path ?? "",
+      session,
+      cleanup,
+    });
   }
 
   private detachView(view: MarkdownView): void {
@@ -770,6 +799,10 @@ export class ReadingAnnotationController {
       this.plugin.app.workspace.offref(ref);
     }
     this.eventRefs.length = 0;
+    for (const ref of this.vaultRefs) {
+      this.plugin.app.vault.offref(ref);
+    }
+    this.vaultRefs.length = 0;
     for (const view of Array.from(this.attached.keys())) {
       this.detachView(view);
     }

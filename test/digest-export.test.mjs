@@ -86,7 +86,8 @@ test("buildAnnotationsDigestDocument exports multi-section highlights and notes 
   assert.ok(res.markdown.includes("Margin reflection"));
 
   const appended = appendDigestDocument(res.markdown, res.markdown, "2026-12-04 12:00");
-  assert.ok(appended.includes("### 2026-12-04 12:00"));
+  assert.ok(appended.includes("## 2026-12-04 12:00"));
+  assert.ok(appended.includes("### Intro"));
   assert.ok(appended.indexOf("waitforit_digest: true") === appended.lastIndexOf("waitforit_digest: true"));
 });
 

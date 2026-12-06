@@ -7,6 +7,8 @@ export function sanitizeDigestFileStem(name: string): string {
   const cleaned = name
     .replace(/[\\/:*?"<>|#^\[\]]+/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "")
     .trim();
   return cleaned || "Untitled";
 }
@@ -52,7 +54,7 @@ export function buildAnnotationsDigestDocument(
   meta: AnnotationDigestMeta & { filePath?: string }
 ): { markdown: string; count: number } {
   const records = extractAnnotationsIndex(rawSource, { filePath: meta.filePath });
-  const markdown = renderAnnotationsDigest(records, meta);
+  const markdown = renderAnnotationsDigest(records, { ...meta, multiFile: false });
   return { markdown, count: records.length };
 }
 
@@ -64,7 +66,7 @@ export function buildBookDigestDocument(
   const records = sources.flatMap((source) =>
     extractAnnotationsIndex(source.raw, { filePath: source.path })
   );
-  const markdown = renderAnnotationsDigest(records, meta);
+  const markdown = renderAnnotationsDigest(records, { ...meta, multiFile: sources.length > 1 });
   return { markdown, count: records.length };
 }
 
@@ -83,7 +85,8 @@ export function appendDigestDocument(
   const body = stripLeadingDigestHeader(newDigestMarkdown);
   const base = existingRaw.trimEnd();
   if (!body) return `${base}\n`;
-  return `${base}\n\n---\n\n### ${appendSubheading}\n\n${body}\n`;
+  const demoted = body.replace(/^## /gm, "### ");
+  return `${base}\n\n---\n\n## ${appendSubheading}\n\n${demoted}\n`;
 }
 
 export function appendSelectionExcerptDocument(
@@ -108,22 +111,33 @@ export function appendSelectionExcerptDocument(
     "",
   ].join("\n");
 
+  const sectionLabel = params.excerptSectionLabel ?? "Excerpts";
   if (!existingRaw) {
     const exportedAt = params.exportedAt ?? new Date().toISOString();
+    const escapedSource = params.sourcePath
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\r?\n/g, " ");
     const header = [
       "---",
-      `source: "${params.sourcePath.replace(/"/g, '\\"')}"`,
+      `source: "${escapedSource}"`,
       `exported_at: "${exportedAt}"`,
       "waitforit_digest: true",
       "---",
       "",
       `# ${params.title}`,
       "",
-      `## ${params.excerptSectionLabel ?? "Excerpts"}`,
+      `## ${sectionLabel}`,
       "",
     ].join("\n");
     return `${header}${block}`;
   }
 
-  return `${existingRaw.trimEnd()}\n\n${block}`;
+  const hasExcerptHeading = new RegExp(`^##\\s+${sectionLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m").test(
+    existingRaw
+  );
+  if (hasExcerptHeading) {
+    return `${existingRaw.trimEnd()}\n\n${block}`;
+  }
+  return `${existingRaw.trimEnd()}\n\n## ${sectionLabel}\n\n${block}`;
 }

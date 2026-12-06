@@ -1,4 +1,4 @@
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { Modal, type App } from "obsidian";
 import { t } from "../i18n";
 import {
@@ -87,8 +87,15 @@ export function planInsertMarginCalloutTransaction(
   const blockPrefix = "> [!margin]";
   const beforeChar = from > 0 ? rawDoc[from - 1] : "\n";
   const afterChar = to < rawDoc.length ? rawDoc[to] : "\n";
-  const lead = beforeChar === "\n" ? "" : `${eol}${eol}`;
-  const trail = afterChar === "\n" ? "" : `${eol}${eol}`;
+  const beforeIsBlank =
+    from === 0 ||
+    (beforeChar === "\n" &&
+      (from === 1 ||
+        rawDoc[from - 2] === "\n" ||
+        (from >= 3 && rawDoc[from - 2] === "\r" && rawDoc[from - 3] === "\n")));
+  const afterIsNl = afterChar === "\n" || afterChar === "\r";
+  const lead = beforeIsBlank ? "" : beforeChar === "\n" ? eol : `${eol}${eol}`;
+  const trail = afterIsNl ? "" : `${eol}${eol}`;
   const insert = `${lead}${blockPrefix}${eol}${bodyLines}${trail}`;
 
   const textStart = from + lead.length + blockPrefix.length + eol.length + 2;
@@ -257,6 +264,7 @@ export function openInlineFootnoteQuickEdit(params: {
     const safePos = Math.max(0, Math.min(refPos, view.state.doc.length));
     view.dispatch({
       selection: { anchor: safePos },
+      effects: EditorView.scrollIntoView(safePos, { y: "center" }),
     });
     view.focus();
   });
@@ -323,9 +331,14 @@ export function openInlineFootnoteQuickEdit(params: {
     }
     closeInlineFootnoteQuickEdit();
   };
+  const onScroll = () => closeInlineFootnoteQuickEdit();
   doc.addEventListener("pointerdown", onOutside, true);
+  view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
 
   activeInlinePopover = pop;
-  activeInlineCleanup = () => doc.removeEventListener("pointerdown", onOutside, true);
+  activeInlineCleanup = () => {
+    doc.removeEventListener("pointerdown", onOutside, true);
+    view.scrollDOM.removeEventListener("scroll", onScroll);
+  };
   window.setTimeout(() => textarea.focus(), 10);
 }

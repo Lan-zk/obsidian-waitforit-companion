@@ -1,33 +1,104 @@
 import { Notice, TFile, setIcon, type App, type MarkdownView } from "obsidian";
 import { t } from "../i18n";
+import { matchFenceLine, stripFrontmatter, type FenceState } from "../reader/markdown-utils";
+
+export interface WikiLinkTarget {
+  path: string;
+  subpath: string | null;
+}
+
+/** Wikilink under `ch` on `line`, or the first inline wikilink on the line, ignoring embeds. */
+export function extractWikiLinkAtCursor(line: string, ch?: number): WikiLinkTarget | null {
+  const re = /(?<!!)\[\[([^\]|#]+)(?:(#[^\]|]+))?(?:\|[^\]]*)?\]\]/g;
+  let first: WikiLinkTarget | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(line)) !== null) {
+    const linkPath = match[1].trim();
+    if (!linkPath) continue;
+    const target: WikiLinkTarget = {
+      path: linkPath,
+      subpath: match[2] ? match[2].slice(1).trim() || null : null,
+    };
+    if (!first) first = target;
+    if (typeof ch === "number" && ch >= match.index && ch <= match.index + match[0].length) {
+      return target;
+    }
+  }
+  return first;
+}
 
 /** First inline wikilink target on a line, ignoring embeds/aliases/anchors. */
 export function extractFirstWikiLink(line: string): string | null {
-  const match = line.match(/(?<!!)\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/);
-  return match ? match[1].trim() || null : null;
+  return extractWikiLinkAtCursor(line)?.path ?? null;
 }
 
-/** First prose paragraph of a note as a compact reference excerpt. */
-export function buildReferenceExcerpt(raw: string, maxLen = 240): string {
-  const body = raw.replace(/^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/, "");
-  const paragraph = body
-    .split(/\n{2,}/)
-    .map((block) =>
-      block
-        .replace(/^ {0,3}#{1,6}\s+.*$/gm, "")
-        .replace(/^ {0,3}(?:```|~~~).*$/gm, "")
-        .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, alias?: string) =>
-          alias ?? target
-        )
-        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/<[^>]+>/g, "")
-        .replace(/[*_~`=]/g, "")
-        .replace(/\s+/g, " ")
-        .trim()
-    )
-    .find((text) => text.length > 0);
-  if (!paragraph) return "";
-  return paragraph.length > maxLen ? `${paragraph.slice(0, maxLen - 1).trimEnd()}…` : paragraph;
+function cleanExcerptBlock(lines: readonly string[]): string {
+  return lines
+    .join(" ")
+    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, alias?: string) => alias ?? target)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[*_~`=]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** First prose paragraph of a note (or under `heading`) as a compact reference excerpt. */
+export function buildReferenceExcerpt(raw: string, maxLen = 240, heading?: string | null): string {
+  const body = stripFrontmatter(raw);
+  const lines = body.split(/\r?\n/);
+  const wantHeading = heading ? heading.replace(/\s+/g, " ").trim().toLowerCase() : null;
+
+  let fence: FenceState | null = null;
+  let startIdx = 0;
+  if (wantHeading) {
+    let found = false;
+    for (let i = 0; i < lines.length; i++) {
+      const nextFence = matchFenceLine(lines[i], fence);
+      if (nextFence !== null) {
+        fence = nextFence === "close" ? null : nextFence;
+        continue;
+      }
+      if (fence) continue;
+      const hm = lines[i].match(/^ {0,3}#{1,6}\s+(.*)$/);
+      if (hm && hm[1].replace(/\s+/g, " ").trim().toLowerCase() === wantHeading) {
+        startIdx = i + 1;
+        found = true;
+        break;
+      }
+    }
+    if (!found) fence = null;
+  }
+
+  let currentBlock: string[] = [];
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i];
+    const nextFence = matchFenceLine(line, fence);
+    if (nextFence !== null) {
+      fence = nextFence === "close" ? null : nextFence;
+      if (currentBlock.length > 0) {
+        const text = cleanExcerptBlock(currentBlock);
+        if (text) return text.length > maxLen ? `${text.slice(0, maxLen - 1).trimEnd()}…` : text;
+        currentBlock = [];
+      }
+      continue;
+    }
+    if (fence) continue;
+    if (/^ {0,3}#{1,6}\s+/.test(line) || line.trim() === "") {
+      if (currentBlock.length > 0) {
+        const text = cleanExcerptBlock(currentBlock);
+        if (text) return text.length > maxLen ? `${text.slice(0, maxLen - 1).trimEnd()}…` : text;
+        currentBlock = [];
+      }
+      continue;
+    }
+    currentBlock.push(line);
+  }
+  if (currentBlock.length > 0) {
+    const text = cleanExcerptBlock(currentBlock);
+    if (text) return text.length > maxLen ? `${text.slice(0, maxLen - 1).trimEnd()}…` : text;
+  }
+  return "";
 }
 
 /**
@@ -51,28 +122,28 @@ export class MarginaliaReference {
     const file = view.file;
     if (!file) return false;
     const editor = view.editor;
-    const link = extractFirstWikiLink(editor.getLine(editor.getCursor().line));
+    const cursor = editor.getCursor();
+    const link = extractWikiLinkAtCursor(editor.getLine(cursor.line), cursor.ch);
     if (!link) {
       new Notice(t("margRef.noLinkNotice"));
       return false;
     }
 
-    const dest = this.app.metadataCache.getFirstLinkpathDest(link, file.path);
+    const dest = this.app.metadataCache.getFirstLinkpathDest(link.path, file.path);
     if (!(dest instanceof TFile)) {
-      new Notice(t("margRef.missingNotice", { name: link }));
+      new Notice(t("margRef.missingNotice", { name: link.path }));
       return false;
     }
 
     const host = view.containerEl.querySelector<HTMLElement>(".markdown-source-view");
     if (!host) return false;
     const requestId = ++this.requestId;
-    const excerpt = buildReferenceExcerpt(await this.app.vault.cachedRead(dest));
+    const excerpt = buildReferenceExcerpt(await this.app.vault.cachedRead(dest), 240, link.subpath);
     if (requestId !== this.requestId) return false;
-    this.render(host, dest, excerpt);
-    return true;
+    return this.render(host, dest, excerpt);
   }
 
-  private render(host: HTMLElement, file: TFile, excerpt: string): void {
+  private render(host: HTMLElement, file: TFile, excerpt: string): boolean {
     this.clear();
     host.classList.add("wf-marg-ref-host");
     this.host = host;
@@ -90,10 +161,26 @@ export class MarginaliaReference {
       this.clear();
     });
 
-    card.createDiv({ cls: "wf-marg-ref-title", text: file.basename });
+    const titleBtn = card.createEl("button", {
+      cls: "wf-marg-ref-title",
+      text: file.basename,
+      attr: { type: "button" },
+    });
+    titleBtn.addEventListener("click", (evt) => {
+      evt.stopPropagation();
+      void this.app.workspace.getLeaf("split").openFile(file);
+    });
     card.createDiv({ cls: "wf-marg-ref-excerpt", text: excerpt || t("margRef.emptyExcerpt") });
     this.card = card;
     this.currentPath = file.path;
+
+    const win = host.ownerDocument.defaultView ?? window;
+    if (win.getComputedStyle(card).display === "none") {
+      this.clear();
+      new Notice(t("margRef.narrowPaneNotice"));
+      return false;
+    }
+    return true;
   }
 
   clear(): void {

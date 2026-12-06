@@ -150,23 +150,28 @@ body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line.wf-para-active {
   }
 }
 
+:where(.markdown-source-view.mod-cm6) {
+  position: relative;
+}
+
+body.wf-typewriter-mode .markdown-source-view.mod-cm6 .cm-content {
+  padding-bottom: 45vh;
+}
+
 /* T-24 Pinned linked-note excerpt in the right margin (wide panes only) */
 .wf-marg-ref {
   display: none;
 }
 
 @container wf-leaf (min-width: 68.01rem) {
-  .markdown-source-view.wf-marg-ref-host {
-    position: relative;
-  }
-
-  .wf-marg-ref {
+  .markdown-source-view.is-readable-line-width.wf-marg-ref-host .wf-marg-ref {
     display: block;
     position: absolute;
     top: 3rem;
     right: 1rem;
     z-index: 30;
     width: var(--wf-margin-width, 12.5rem);
+    max-width: min(var(--wf-margin-width, 12.5rem), calc((100% - var(--file-line-width, 41rem)) / 2 - 2rem));
     padding: 0.7rem 0.8rem;
     background-color: var(--wf-paper, var(--background-primary));
     color: var(--text-normal);
@@ -212,11 +217,26 @@ body.wf-para-focus:not(.e-ink) .markdown-source-view .cm-line.wf-para-active {
     box-shadow: none;
   }
 
-  .wf-marg-ref-title {
+  button.wf-marg-ref-title {
+    appearance: none;
+    display: block;
+    width: 100%;
+    padding: 0;
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    text-align: left;
     font-family: var(--wf-font-prose, var(--font-text-theme, inherit));
     font-size: 0.86rem;
     color: var(--text-normal);
     margin-bottom: 0.3rem;
+    cursor: pointer;
+  }
+
+  button.wf-marg-ref-title:hover {
+    text-decoration: underline;
+    box-shadow: none;
   }
 
   .wf-marg-ref-excerpt {

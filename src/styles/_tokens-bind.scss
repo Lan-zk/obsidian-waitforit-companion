@@ -41,6 +41,7 @@
   --wf-font-latin-marginalia: var(--wf-font-latin-prose);
   --wf-font-cjk-marginalia: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti";
   --wf-font-prose: var(--wf-font-latin-prose), var(--wf-font-cjk-prose), serif;
+  --wf-font-prose-cjk: var(--wf-font-cjk-prose);
 }
 
 body.wf-custom-prose-font {

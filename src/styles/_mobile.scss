@@ -36,8 +36,12 @@ body.is-mobile.is-floating-nav .wf-reader-viewport {
   --wf-mobile-nav-clearance: calc(60px + max(28px, env(safe-area-inset-bottom, 0px)));
 }
 
-body.is-mobile .wf-reader-toc-btn {
+body.is-mobile .wf-reader-toc-btn:not([hidden]) {
   display: inline-flex;
+}
+
+body.is-mobile .wf-reader-toc-btn[hidden] {
+  display: none;
 }
 
 body.is-mobile .wf-reader-status .clickable-icon {
@@ -148,14 +152,18 @@ body.is-mobile .wf-anno-note-input {
 }
 
 body.is-mobile .wf-anno-drawer {
-  inset: auto 12px calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px) 12px;
+  inset: auto 12px calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px + var(--wf-kb-offset, 0px)) 12px;
   width: auto;
   max-height: 56vh;
   max-height: 56dvh;
 }
 
 body.is-mobile .markdown-reading-view .wf-anno-drawer {
-  bottom: calc(var(--wf-mobile-nav-clearance, 88px) + 8px);
+  bottom: calc(var(--wf-mobile-nav-clearance, 88px) + 8px + var(--wf-kb-offset, 0px));
+}
+
+body.is-mobile button.wf-reader-aa-opt {
+  min-height: 34px;
 }
 
 @media (width <= 600px) {

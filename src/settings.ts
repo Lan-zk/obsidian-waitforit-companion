@@ -12,6 +12,10 @@ import {
   type LatinFontPreset,
 } from "./typography";
 
+export type TocPosition = "left" | "right" | "hidden";
+export type ShelfViewMode = "hybrid" | "front" | "spine";
+export type ShelfMaterial = "hinoki" | "walnut" | "paper";
+
 export interface WaitforitCompanionSettings {
   enableMeadow: boolean;
   fpsCap: 24 | 12;
@@ -31,8 +35,10 @@ export interface WaitforitCompanionSettings {
   bookAnimate: boolean;
   bookPageStyle: "curl" | "cover";
   readingFolder: string;
+  shelfViewMode: ShelfViewMode;
+  shelfMaterial: ShelfMaterial;
   showRemainingReadingTime: boolean;
-  enableMarkdownToc: boolean;
+  tocPosition: TocPosition;
   enableReadingAnnotations: boolean;
   annotationToolbarExpanded: boolean;
   annotationBrushColor: HighlightColor;
@@ -61,8 +67,10 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   bookAnimate: true,
   bookPageStyle: "curl",
   readingFolder: "",
+  shelfViewMode: "hybrid",
+  shelfMaterial: "hinoki",
   showRemainingReadingTime: true,
-  enableMarkdownToc: true,
+  tocPosition: "left",
   enableReadingAnnotations: true,
   annotationToolbarExpanded: false,
   annotationBrushColor: "yellow",
@@ -330,10 +338,24 @@ export class WaitforitSettingTab extends PluginSettingTab {
         heading: t("settings.groupToc"),
         items: [
           {
-            name: t("settings.enableMarkdownToc.name"),
-            desc: t("settings.enableMarkdownToc.desc"),
-            control: { type: "toggle", key: "enableMarkdownToc" },
+            name: t("settings.tocPosition.name"),
+            desc: t("settings.tocPosition.desc"),
+            control: {
+              type: "dropdown",
+              key: "tocPosition",
+              options: {
+                left: t("settings.tocPosition.left"),
+                right: t("settings.tocPosition.right"),
+                hidden: t("settings.tocPosition.hidden"),
+              },
+            },
           },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("settings.groupAnnotations"),
+        items: [
           {
             name: t("settings.enableReadingAnnotations.name"),
             desc: t("settings.enableReadingAnnotations.desc"),
@@ -388,9 +410,12 @@ export class WaitforitSettingTab extends PluginSettingTab {
     ) {
       this.plugin.syncTypography();
       this.plugin.syncBookReader();
+      if (key.endsWith("FontCustom")) {
+        this.refreshDomState();
+      }
     }
     if (key === "typewriterMode" || key === "paragraphFocus") this.plugin.syncWritingModes();
-    if (key === "enableMarkdownToc") {
+    if (key === "tocPosition") {
       this.plugin.syncMarkdownToc();
     }
     if (key === "enableReadingAnnotations") {

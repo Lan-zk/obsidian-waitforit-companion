@@ -25,6 +25,7 @@ async function loadTsWithObsidianStub(relPath) {
             contents: `
               export class Component {}
               export class Notice {}
+              export class TFile {}
               export const MarkdownRenderer = { render: async () => {} };
               export const Platform = { isDesktop: true, isMobile: false };
               export class Scope { register() {} }

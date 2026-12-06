@@ -74,6 +74,7 @@ function findInlineMathEnd(line: string, startAfterDollar: number): number {
   if (startAfterDollar >= line.length || /\s/.test(line[startAfterDollar])) return -1;
   let i = startAfterDollar;
   while (i < line.length) {
+    if (line[i] === "\n" || line[i] === "\r") return -1;
     if (line[i] === "\\" && i + 1 < line.length) {
       i += 2;
       continue;
@@ -184,14 +185,17 @@ export function buildMarkdownSourceMap(raw: string): MarkdownSourceMap {
     if (norm === " " && (plainChars.length === 0 || plainChars[plainChars.length - 1] === " ")) {
       return;
     }
-    const pIdx = plainChars.length;
-    plainChars.push(norm);
-    sourceStart.push(s);
-    sourceEnd.push(e);
-    blockIds.push(blockId);
-    if (norm !== " ") {
-      compactChars.push(norm);
-      compactToPlain.push(pIdx);
+    for (let k = 0; k < norm.length; k++) {
+      const unit = norm[k];
+      const pIdx = plainChars.length;
+      plainChars.push(unit);
+      sourceStart.push(s);
+      sourceEnd.push(e);
+      blockIds.push(blockId);
+      if (unit !== " ") {
+        compactChars.push(unit);
+        compactToPlain.push(pIdx);
+      }
     }
   };
 
@@ -213,6 +217,15 @@ export function buildMarkdownSourceMap(raw: string): MarkdownSourceMap {
   const scanRange = (line: string, lineStart: number, start: number, end: number): void => {
     let i = start;
     while (i < end) {
+      if (line[i] === "\r" || line[i] === "\n") {
+        if (line[i] === "\r" && line[i + 1] === "\n") i += 2;
+        else i += 1;
+        const contBq = line.slice(i, end).match(/^ {0,3}(?:>[ \t]*)+/);
+        if (contBq) i += contBq[0].length;
+        pushSpaceBoundary(lineStart + i);
+        continue;
+      }
+
       if (line[i] === "\\" && i + 1 < end && /[\\`*_{}[\]()#+\-.!~=|<>]/.test(line[i + 1])) {
         pushVisibleChar(line[i + 1], lineStart + i + 1, lineStart + i + 2);
         i += 2;
@@ -514,6 +527,17 @@ export function buildMarkdownSourceMap(raw: string): MarkdownSourceMap {
     }
   };
 
+  const isContinuationProse = (liIdx: number): boolean => {
+    if (liIdx >= lines.length) return false;
+    const t = lines[liIdx].text;
+    if (/^\s*$/.test(t) || /^ {0,3}(?:[-*_][ \t]*){3,}$/.test(t)) return false;
+    if (/^ {0,3}(?:```|~~~)/.test(t) || /^ {0,3}\$\$/.test(t)) return false;
+    if (FN_DEF_RE.test(t)) return false;
+    if (/^ {0,3}\|?[\s:|-]+\|[\s:|-]*$/.test(t) && t.includes("-")) return false;
+    if (/^ {0,3}#{1,6}[ \t]+/.test(t) || /^\s*\|/.test(t)) return false;
+    return !stripLineLeadingMarkers(t).newBlock;
+  };
+
   const startLine = detectFrontmatterEndLine(raw, lines);
   for (let li = startLine; li < lines.length; li++) {
     const { text: line, start: lineStart } = lines[li];
@@ -584,11 +608,23 @@ export function buildMarkdownSourceMap(raw: string): MarkdownSourceMap {
       pushVisibleChar(" ", lineStart, lineStart);
     }
 
-    scanRange(line, lineStart, pos, line.length);
-
-    if (newBlock && /^ {0,3}#{1,6}[ \t]+/.test(line)) {
-      blockId += 1;
+    const isHeadingOrTable = /^ {0,3}#{1,6}[ \t]+/.test(line) || /^\s*\|/.test(line);
+    if (isHeadingOrTable) {
+      scanRange(line, lineStart, pos, line.length);
+      if (newBlock && /^ {0,3}#{1,6}[ \t]+/.test(line)) {
+        blockId += 1;
+      }
+      continue;
     }
+
+    let endLi = li;
+    while (isContinuationProse(endLi + 1)) {
+      endLi += 1;
+    }
+    const segStart = lineStart + pos;
+    const segEnd = lines[endLi].start + lines[endLi].text.length;
+    scanRange(raw, 0, segStart, segEnd);
+    li = endLi;
   }
 
   return {

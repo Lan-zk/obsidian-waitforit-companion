@@ -2,11 +2,13 @@
 
 ## 0.4.0
 
+- Added standalone multi-format **Bookshelf view** (`waitforit-bookshelf`): supports Markdown notes, folders, MOC collections, PDF, EPUB, and TXT files; user-defined thematic shelf categories; switchable Default / Cover / Spine views and Light wood / Dark wood / Minimal shelf styles; slide-over Book Details panel (About / Table of Contents / Edit); and responsive Desktop / iPad / Phone layouts.
 - Added **virtual multi-note books** (`VirtualBookSource`): open a MOC index note (`moc:<path>`) or a folder (`folder:<path>`) as one continuous book with ordered wikilink parsing, `order` frontmatter sorting, cross-file TOC/search/annotations, and whole-book digest export; reading positions persist under the same namespaced ids.
 - Added book-end **linked mentions** from `metadataCache.resolvedLinks` with hairline comparison cards, and an optional **remaining reading time** estimate in the reader status bar (filters seeks and idle gaps).
-- Added Reader **Annotations Index drawer** with per-file grouping for virtual books, inline note edit/delete against standard Markdown, plus **reading shelf & continue reading**, explicit bookmarks, progress scrubber, `Aa` appearance popover (paper tone / accent / font size / lightbox), colophon, and whole-book digest export.
-- Added Living Preview **marginalia authoring** (`insert-sidenote-footnote`, `insert-margin-callout`), opt-in typewriter scrolling, paragraph focus, weighted ink-rail ticks, and **pinned linked-note reference cards** in the outer margin.
+- Added Reader **Annotations Index drawer** with per-file grouping for virtual books, inline note edit/delete against standard Markdown, plus explicit bookmarks, progress scrubber, `Aa` appearance popover (font size / page layout / page-turn style / animation), **PaperLightbox** media viewer, colophon, and whole-book digest export.
+- Added Live Preview **marginalia authoring** (`insert-sidenote-footnote`, `insert-margin-callout`), opt-in typewriter scrolling, paragraph focus, weighted ink-rail ticks with unified **Left / Right / Hidden** position setting, and **pinned linked-note reference cards** in the outer margin.
 - Added **editorial HTML book export** (`Export editorial HTML book`): one standalone print-ready page with inline paper CSS, per-chapter rendering, and an annotations appendix.
+- Refined Simplified Chinese UI copy across commands, settings, and views for clearer, more natural phrasing (`src/i18n.ts`).
 - Storage schema v2: `schemaVersion: 2` with a 300-entry LRU and debounced writes; legacy `_readingPositions` migrates losslessly into `books` keyed by `file:` / `moc:` / `folder:`.
 - Split the Chromium regression into 4 scenario suites (`scripts/test-e2e.mjs` + `scripts/tests/`) and added `scripts/bench.mjs` (100k/500k CJK split & search, 8×60k virtual-book load, 60-page play/cancel leak baselines).
 

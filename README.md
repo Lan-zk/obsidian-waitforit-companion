@@ -35,15 +35,21 @@ Companion never overrides Waitforit's own voice unless you explicitly pick a non
 - **Paginated Book Reader**
   - Lays out Markdown notes into CSS column-paginated single-page (`1P`) or two-page (`2P`) spreads via command (`Toggle book reader for current note`), file context menu, or the note header button (`Read as a book`).
   - Supports selectable physical page-turn animations (**Realistic page curl** with corner drag or **Paper cover slide**), background chapter prefetching, text-anchor position restoration, per-file reading progress persistence, cross-chapter search (`Mod+F`), inline footnote popovers, continuous internal-link history, and touch pinch-zoom / swipe gestures.
-- **Left-Edge Wave Ink-Rail Outline (Markdown & Book Reader)**
-  - Displays a quiet left-edge hierarchical heading rail (`H1`–`H3+` tick lengths) with past/current/upcoming progress contrast in both Markdown notes and Book Reader View.
+  - Includes an `Aa` appearance popover (font size scale, `Auto / 1P / 2P` layout, page-turn style, animation toggle), progress scrubber, explicit bookmarks, remaining reading time estimate, **PaperLightbox** media/Mermaid viewer, and end-of-book **colophon** & **linked mentions**.
+- **Standalone Multi-Format Bookshelf & Continue Reading**
+  - Browse Markdown notes, folders, MOC collections, PDF, EPUB, and TXT files in a dedicated Bookshelf page (`Open bookshelf`) with custom thematic categories, switchable `Default / Cover / Spine` views, `Light wood / Dark wood / Minimal` shelf styles, a Book Details panel (About / Table of Contents / Edit), and responsive Desktop / iPad / Phone layouts, or jump straight back into your latest book (`Continue last reading`).
+- **Wave Ink-Rail Outline (Markdown & Book Reader)**
+  - Displays a quiet edge hierarchical heading rail (`H1`–`H3+` tick lengths, weighted by section span) with past/current/upcoming progress contrast in both Markdown notes and Book Reader View — configurable to sit on the **Left** (default), **Right**, or **Hidden** (completely disabled).
   - Hovering triggers a compositor-only Dock-style proximity wave and a clamped floating section preview card showing the heading + 2–3 line excerpt; click any tick/preview to jump, or switch to the full editorial directory card (pinned or modal).
   - Safeguarded for ultra-long notes via 64-bucket hierarchical tick downsampling, bounded 18-line lazy excerpt extraction, `content-visibility: auto` list rows, and automatic motion collapse under E-Ink / `prefers-reduced-motion`.
 - **PDF-Style Reading & Book Annotations**
   - Select text in Reading View or Book Reader to highlight (plain pencil wash or 6 mineral colors), underline (`<u>`), or attach inline notes synced directly to standard Markdown footnotes (`[^r-N]`).
-  - Includes a collapsible top brush toolbar (`Browse / Highlight / Underline / Note`), floating selection toolbar, right-click context menu, and inline note popover.
-- **Automatic Tufte Sidenotes**
+  - Includes a collapsible top brush toolbar (`Browse / Highlight / Underline / Note`), floating selection toolbar, right-click context menu, inline note popover, **Annotations Index drawer** with per-file grouping, and Markdown **digest / excerpt export**.
+- **Automatic Tufte Sidenotes & Live Preview Marginalia**
   - Converts standard Markdown `[^1]` footnotes in Reading View into numbered Tufte sidenotes (floating into the outer right margin on wide panes, interactive inline toggles elsewhere), plus lightweight Live Preview margin previews (`wf-lp-fn-aside`) on inactive editor lines.
+  - Supports Live Preview authoring (`Insert sidenote footnote at cursor`, `Insert margin callout`), **pinned linked-note reference cards** in the outer margin (`Pin linked note excerpt in margin`), opt-in **typewriter scrolling**, and **paragraph focus**.
+- **Editorial HTML Book Export**
+  - Exports a single note or virtual book into one standalone, print-ready HTML5 file (`Export editorial HTML book`) with inline paper CSS, Tufte sidenotes, dark mode, table of contents, inlined local images, and an annotations appendix.
 - **Living WebGL2 Meadow & Scroll Edge Fade**
   - Renders a 24 fps (or 12 fps) procedural WebGL2 grass-and-creek landscape beneath the centered paper veil, automatically pausing when hidden, under `prefers-reduced-motion`, or in E-Ink mode.
   - Optional top and bottom scroll edge fades on Markdown panes reusing `--wf-veil-rgb`.
@@ -64,6 +70,19 @@ Companion never overrides Waitforit's own voice unless you explicitly pick a non
 | `Toggle book reader single or two-page layout` | Toggle between `1P` and `2P` spread layout |
 | `Toggle Markdown table of contents` | Open or close the full directory modal in Markdown views |
 | `Toggle reading annotation toolbar` | Expand or collapse the top brush bar in Reading View / Book Reader |
+| `Toggle annotations index drawer` | Open or close the Annotations Index drawer |
+| `Export annotations digest note` | Export annotations from the active note or virtual book to Markdown |
+| `Save selection as excerpt` | Save the selected passage as an excerpt note |
+| `Open bookshelf` | Open the standalone multi-format bookshelf page |
+| `Continue last reading` | Re-open the most recently read book |
+| `Toggle bookmark on current page` | Add or remove a bookmark on the current reader page |
+| `Open current note as a virtual book (MOC)` | Open a MOC index note as a continuous virtual book |
+| `Export editorial HTML book` | Export the current note or virtual book as a standalone HTML5 page |
+| `Insert sidenote footnote at cursor` | Insert a non-colliding `[^r-N]` sidenote in Live Preview |
+| `Insert margin callout` | Insert an unboxed `> [!margin]` callout block |
+| `Pin linked note excerpt in margin` | Pin the wikilinked note's excerpt in the outer editor margin |
+| `Toggle typewriter scrolling` | Toggle centered typewriter scrolling in the editor |
+| `Toggle paragraph focus` | Softly dim inactive paragraphs in the editor |
 | `Toggle automatic sidenotes` | Enable or disable automatic `[^1]` → Tufte sidenote conversion |
 | `Toggle scroll edge fade` | Enable or disable top/bottom scroll veil fades |
 | `Toggle focus mode` | Hide workspace chrome (ribbon, sidebars, status bar, header) |

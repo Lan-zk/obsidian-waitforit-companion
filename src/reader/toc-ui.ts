@@ -97,13 +97,22 @@ export function buildRailTicks<T extends TocDisplayEntry>(
     const start = Math.floor((b * rows.length) / cap);
     const end = Math.max(start, Math.floor(((b + 1) * rows.length) / cap) - 1);
     let chosen = rows[start];
-    for (let i = start + 1; i <= end; i++) {
-      if (rows[i].depth < chosen.depth) {
+    let bucketSpan = 0;
+    let hasSpan = false;
+    for (let i = start; i <= end; i++) {
+      if (i > start && rows[i].depth < chosen.depth) {
         chosen = rows[i];
       }
+      if (typeof rows[i].entry.span === "number") {
+        bucketSpan += rows[i].entry.span!;
+        hasSpan = true;
+      }
     }
+    const row = hasSpan
+      ? { ...chosen, entry: { ...chosen.entry, span: bucketSpan } }
+      : chosen;
     ticks.push({
-      row: chosen,
+      row,
       tickIndex: b,
       startIndex: start,
       endIndex: end,

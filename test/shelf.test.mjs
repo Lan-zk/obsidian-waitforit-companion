@@ -70,3 +70,77 @@ test("buildShelfEntries sorts recent reads descending, removes dead links, and m
   assert.equal(filterShelfEntries(items, "unread").length, 1);
   assert.equal(filterShelfEntries(items, "library/").length, 2);
 });
+
+test("detectBookFormat and groupEntriesByShelves support multi-format books and custom categories", async () => {
+  const {
+    detectBookFormat,
+    buildShelfEntries,
+    filterShelfEntries,
+    groupEntriesByShelves,
+  } = await loadShelfCore();
+
+  assert.equal(detectBookFormat("Books/Design.epub", "file"), "epub");
+  assert.equal(detectBookFormat("Papers/Grid.pdf", "file"), "pdf");
+  assert.equal(detectBookFormat("Novels/Story.txt", "file"), "txt");
+  assert.equal(detectBookFormat("30-showcase", "folder"), "folder");
+  assert.equal(detectBookFormat("30-showcase/00-index.md", "moc"), "moc");
+
+  const records = [
+    {
+      bookId: "file:Books/Design.epub",
+      title: "Design",
+      position: null,
+      bookmarks: [],
+      lastReadAt: 5000,
+      shelf: { shelfId: "design", onDesk: true, customAuthor: "Kenya Hara" },
+    },
+    {
+      bookId: "file:Papers/Grid.pdf",
+      title: "Grid",
+      position: null,
+      bookmarks: [],
+      lastReadAt: 3000,
+      shelf: { shelfId: "design" },
+    },
+    {
+      bookId: "file:Novels/Story.txt",
+      title: "Story",
+      position: null,
+      bookmarks: [],
+      lastReadAt: 1000,
+      shelf: {},
+    },
+  ];
+
+  const entries = buildShelfEntries({
+    records,
+    vaultFiles: [],
+    readingFolder: "",
+    pathExists: () => true,
+  });
+
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].format, "epub");
+  assert.equal(entries[0].canOpenInReader, false);
+  assert.equal(entries[0].onDesk, true);
+  assert.equal(entries[0].author, "Kenya Hara");
+
+  assert.equal(filterShelfEntries(entries, "", "pdf").length, 1);
+  assert.equal(filterShelfEntries(entries, "kenya").length, 1);
+
+  const flat = groupEntriesByShelves(entries, [], "Uncategorized", "All");
+  assert.equal(flat.length, 1);
+  assert.equal(flat[0].items.length, 3);
+
+  const grouped = groupEntriesByShelves(
+    entries,
+    [{ id: "design", name: "Design" }],
+    "Uncategorized",
+    "All"
+  );
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].name, "Design");
+  assert.equal(grouped[0].items.length, 2);
+  assert.equal(grouped[1].isUnclassified, true);
+  assert.equal(grouped[1].items.length, 1);
+});

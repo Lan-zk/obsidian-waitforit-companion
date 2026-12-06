@@ -3,6 +3,26 @@ import type { WaitforitCompanionSettings } from "./settings";
 
 export type BookIdKind = "file" | "moc" | "folder";
 export type BookId = `${BookIdKind}:${string}`;
+export type BookFormat = "md" | "folder" | "moc" | "pdf" | "epub" | "txt" | "other";
+
+export interface ShelfCategory {
+  id: string;
+  name: string;
+}
+
+export interface BookShelfMeta {
+  shelfId?: string;
+  onDesk?: boolean;
+  customTitle?: string;
+  customAuthor?: string;
+  customBlurb?: string;
+  customCoverPath?: string;
+  spineColor?: string;
+  extractedAuthor?: string;
+  extractedBlurb?: string;
+  extractedMtime?: number;
+  addedAt?: number;
+}
 
 export interface SavedReadingPosition {
   chapterIndex: number;
@@ -36,12 +56,14 @@ export interface BookRecord {
   bookmarks: BookmarkEntry[];
   lastReadAt: number;
   stats?: BookStats;
+  shelf?: BookShelfMeta;
 }
 
 export interface PersistedPluginDataV2 {
   schemaVersion: 2;
   settings: WaitforitCompanionSettings;
   layoutRate?: number;
+  shelves?: ShelfCategory[];
   books: Record<string, BookRecord>;
 }
 
@@ -69,6 +91,26 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function sanitizeAnchor(raw: unknown): TextAnchor | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const quote =
+    typeof raw.quote === "string" && raw.quote.length > 0
+      ? raw.quote
+      : typeof raw.snippet === "string" && raw.snippet.length > 0
+        ? raw.snippet
+        : "";
+  if (!quote) return undefined;
+  return {
+    v: 1,
+    quote,
+    prefix: typeof raw.prefix === "string" ? raw.prefix : "",
+    hint:
+      typeof raw.hint === "number" && Number.isFinite(raw.hint)
+        ? Math.max(0, Math.min(1, raw.hint))
+        : 0,
+  };
+}
+
 function sanitizePosition(raw: unknown): SavedReadingPosition | null {
   if (!isPlainRecord(raw)) return null;
   const chapterIndex = typeof raw.chapterIndex === "number" && Number.isFinite(raw.chapterIndex)
@@ -80,9 +122,7 @@ function sanitizePosition(raw: unknown): SavedReadingPosition | null {
   const updatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt)
     ? raw.updatedAt
     : 0;
-  const anchor = isPlainRecord(raw.anchor) && typeof raw.anchor.snippet === "string"
-    ? (raw.anchor as unknown as TextAnchor)
-    : undefined;
+  const anchor = sanitizeAnchor(raw.anchor);
   return {
     chapterIndex,
     ratio,
@@ -107,9 +147,7 @@ function sanitizeBookmarks(raw: unknown): BookmarkEntry[] {
     const createdAt = typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
       ? item.createdAt
       : 0;
-    const anchor = isPlainRecord(item.anchor) && typeof item.anchor.snippet === "string"
-      ? (item.anchor as unknown as TextAnchor)
-      : undefined;
+    const anchor = sanitizeAnchor(item.anchor);
     out.push({
       id,
       label,
@@ -138,6 +176,48 @@ function sanitizeStats(raw: unknown): BookStats | undefined {
   return Object.keys(stats).length > 0 ? stats : undefined;
 }
 
+function sanitizeShelfMeta(raw: unknown): BookShelfMeta | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const meta: BookShelfMeta = {};
+  if (typeof raw.shelfId === "string" && raw.shelfId.trim()) meta.shelfId = raw.shelfId.trim();
+  if (typeof raw.onDesk === "boolean") meta.onDesk = raw.onDesk;
+  if (typeof raw.customTitle === "string" && raw.customTitle.trim()) meta.customTitle = raw.customTitle.trim();
+  if (typeof raw.customAuthor === "string" && raw.customAuthor.trim()) meta.customAuthor = raw.customAuthor.trim();
+  if (typeof raw.customBlurb === "string" && raw.customBlurb.trim()) meta.customBlurb = raw.customBlurb.trim();
+  if (typeof raw.customCoverPath === "string" && raw.customCoverPath.trim()) {
+    meta.customCoverPath = raw.customCoverPath.trim();
+  }
+  if (typeof raw.spineColor === "string" && raw.spineColor.trim()) meta.spineColor = raw.spineColor.trim();
+  if (typeof raw.extractedAuthor === "string" && raw.extractedAuthor.trim()) {
+    meta.extractedAuthor = raw.extractedAuthor.trim();
+  }
+  if (typeof raw.extractedBlurb === "string" && raw.extractedBlurb.trim()) {
+    meta.extractedBlurb = raw.extractedBlurb.trim();
+  }
+  if (typeof raw.extractedMtime === "number" && Number.isFinite(raw.extractedMtime)) {
+    meta.extractedMtime = raw.extractedMtime;
+  }
+  if (typeof raw.addedAt === "number" && Number.isFinite(raw.addedAt)) {
+    meta.addedAt = raw.addedAt;
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+export function sanitizeShelves(raw: unknown): ShelfCategory[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ShelfCategory[] = [];
+  for (const item of raw) {
+    if (!isPlainRecord(item)) continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name });
+  }
+  return out;
+}
+
 export function normalizeSettings(
   rawSettings: Record<string, unknown> | null | undefined,
   defaults: WaitforitCompanionSettings
@@ -147,6 +227,22 @@ export function normalizeSettings(
   if (rawPageStyle !== "curl" && rawPageStyle !== "cover") {
     merged.bookPageStyle = rawPageStyle === "slide" || rawPageStyle === "dissolve" ? "cover" : "curl";
   }
+  const rawToc = (rawSettings as { tocPosition?: unknown; enableMarkdownToc?: unknown } | undefined)?.tocPosition;
+  if (rawToc === "left" || rawToc === "right" || rawToc === "hidden") {
+    merged.tocPosition = rawToc;
+  } else {
+    const legacyEnabled = (rawSettings as { enableMarkdownToc?: unknown } | undefined)?.enableMarkdownToc;
+    merged.tocPosition = legacyEnabled === false ? "hidden" : defaults.tocPosition;
+  }
+  const rawShelfView = (merged as { shelfViewMode?: string }).shelfViewMode;
+  if (rawShelfView !== "hybrid" && rawShelfView !== "front" && rawShelfView !== "spine") {
+    merged.shelfViewMode = defaults.shelfViewMode;
+  }
+  const rawShelfMat = (merged as { shelfMaterial?: string }).shelfMaterial;
+  if (rawShelfMat !== "hinoki" && rawShelfMat !== "walnut" && rawShelfMat !== "paper") {
+    merged.shelfMaterial = defaults.shelfMaterial;
+  }
+  delete (merged as unknown as Record<string, unknown>).enableMarkdownToc;
   return merged;
 }
 
@@ -207,6 +303,7 @@ export function migrateStorageData(
             ? rawVal.lastReadAt
             : position?.updatedAt ?? 0;
         const stats = sanitizeStats(rawVal.stats);
+        const shelf = sanitizeShelfMeta(rawVal.shelf);
         books[bookId] = {
           bookId,
           ...(typeof rawVal.title === "string" && rawVal.title ? { title: rawVal.title } : {}),
@@ -214,9 +311,11 @@ export function migrateStorageData(
           bookmarks,
           lastReadAt,
           ...(stats ? { stats } : {}),
+          ...(shelf ? { shelf } : {}),
         };
       }
     }
+    const shelves = sanitizeShelves(raw.shelves);
     const layoutRate =
       typeof raw.layoutRate === "number" && Number.isFinite(raw.layoutRate) && raw.layoutRate > 0
         ? raw.layoutRate
@@ -226,6 +325,7 @@ export function migrateStorageData(
         schemaVersion: 2,
         settings,
         ...(layoutRate ? { layoutRate } : {}),
+        ...(shelves.length > 0 ? { shelves } : {}),
         books: pruneBooksLru(books),
       },
       migrated: false,
@@ -285,6 +385,7 @@ export function upsertBookRecordPosition(
     bookmarks: existing?.bookmarks ?? [],
     lastReadAt: Math.max(pos.updatedAt || 0, existing?.lastReadAt ?? 0) || Date.now(),
     ...(mergedStats && Object.keys(mergedStats).length > 0 ? { stats: mergedStats } : {}),
+    ...(existing?.shelf ? { shelf: existing.shelf } : {}),
   };
   return pruneBooksLru(
     {
@@ -311,6 +412,7 @@ export function addBookBookmarkEntry(
     bookmarks,
     lastReadAt: Math.max(existing?.lastReadAt ?? 0, bookmark.createdAt || Date.now()),
     ...(existing?.stats ? { stats: existing.stats } : {}),
+    ...(existing?.shelf ? { shelf: existing.shelf } : {}),
   };
   return pruneBooksLru(
     {
@@ -343,6 +445,47 @@ export function removeBookBookmarkEntry(
   };
 }
 
+export function upsertBookShelfMeta(
+  books: Record<string, BookRecord>,
+  target: string,
+  patch: Partial<BookShelfMeta>,
+  opts: { title?: string; kind?: BookIdKind; maxEntries?: number } = {}
+): Record<string, BookRecord> {
+  const bookId = toBookId(target, opts.kind ?? "file");
+  const existing = books[bookId];
+  const mergedShelf: BookShelfMeta = { ...(existing?.shelf ?? {}), ...patch };
+  const cleanedShelf = sanitizeShelfMeta(mergedShelf);
+  const nextRecord: BookRecord = {
+    bookId,
+    ...(opts.title ? { title: opts.title } : existing?.title ? { title: existing.title } : {}),
+    position: existing?.position ?? null,
+    bookmarks: existing?.bookmarks ?? [],
+    lastReadAt: existing?.lastReadAt ?? 0,
+    ...(existing?.stats ? { stats: existing.stats } : {}),
+    ...(cleanedShelf ? { shelf: cleanedShelf } : {}),
+  };
+  return pruneBooksLru(
+    {
+      ...books,
+      [bookId]: nextRecord,
+    },
+    opts.maxEntries ?? MAX_BOOK_RECORDS
+  );
+}
+
+export function removeBookRecord(
+  books: Record<string, BookRecord>,
+  target: string
+): { books: Record<string, BookRecord>; removed: boolean } {
+  const bookId = toBookId(target, "file");
+  if (!(bookId in books)) return { books, removed: false };
+  const next: Record<string, BookRecord> = {};
+  for (const [k, v] of Object.entries(books)) {
+    if (k !== bookId) next[k] = v;
+  }
+  return { books: next, removed: true };
+}
+
 export function renameBookPaths(
   books: Record<string, BookRecord>,
   oldPath: string,
@@ -370,9 +513,13 @@ export function renameBookPaths(
 
     if (nextPath !== null) {
       const nextId: BookId = `${parsed.kind}:${nextPath}`;
+      const oldStem = (oldPath.split("/").pop() ?? oldPath).replace(/\.(md|pdf|epub|txt)$/i, "");
+      const newStem = (nextPath.split("/").pop() ?? nextPath).replace(/\.(md|pdf|epub|txt)$/i, "");
+      const nextTitle = record.title === oldStem ? newStem : record.title;
       next[nextId] = {
         ...record,
         bookId: nextId,
+        ...(nextTitle !== undefined ? { title: nextTitle } : {}),
       };
       changed = true;
     } else {

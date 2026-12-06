@@ -31,6 +31,22 @@ async function loadPureModule(entry) {
     write: false,
     format: "esm",
     target: "es2022",
+    plugins: [
+      {
+        name: "obsidian-stub",
+        setup(build) {
+          build.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "obsidian-stub" }));
+          build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
+            contents: `
+              export class TFile {}
+              export class TFolder {}
+              export function normalizePath(p) { return p.replace(/\\\\/g, "/").replace(/\\/+/g, "/").replace(/^\\/+|\\/+$/g, ""); }
+            `,
+            loader: "js",
+          }));
+        },
+      },
+    ],
   });
   return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text, "utf8").toString("base64")}`);
 }
@@ -94,19 +110,12 @@ async function benchNode() {
     metadataCache: { getFileCache: () => null },
   };
   const virtual = new bookSource.VirtualBookSource(app, "folder", folder);
-  let split;
-  const virtualMs = ms(() => {
-    split = virtual.load(targets);
-  });
-  // load is async; await it outside the sync timer
   const start = performance.now();
   const virtualSplit = await virtual.load(targets);
   const virtualLoadMs = performance.now() - start;
   assert.ok(virtualSplit.chapters.length >= 8, "virtual book must produce chapters across all notes");
   assert.equal(virtual.getFiles().length, 8);
   assert.ok(virtualLoadMs < 12000, `VirtualBookSource.load ${virtualLoadMs.toFixed(0)}ms exceeds 12000ms`);
-  void split;
-  void virtualMs;
 
   console.log(
     `[bench] node: ` +

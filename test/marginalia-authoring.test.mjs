@@ -14,10 +14,9 @@ async function loadAuthoringModule() {
     write: false,
     format: "esm",
     target: "es2022",
-    external: ["@codemirror/view"],
     plugins: [
       {
-        name: "obsidian-stub",
+        name: "obsidian-and-cm-stub",
         setup(build) {
           build.onResolve({ filter: /^obsidian$/ }, () => ({
             path: "obsidian",
@@ -25,6 +24,14 @@ async function loadAuthoringModule() {
           }));
           build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
             contents: `export class Modal {}`,
+            loader: "js",
+          }));
+          build.onResolve({ filter: /^@codemirror\/view$/ }, () => ({
+            path: "@codemirror/view",
+            namespace: "cm-view-stub",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cm-view-stub" }, () => ({
+            contents: `export class EditorView { static scrollIntoView() { return {}; } }`,
             loader: "js",
           }));
         },
@@ -118,8 +125,26 @@ test("typewriter-focus helpers find paragraph ranges and scroll thresholds", asy
     format: "esm",
     target: "es2022",
     external: ["@codemirror/view", "@codemirror/state"],
+    plugins: [
+      {
+        name: "obsidian-stub",
+        setup(build) {
+          build.onResolve({ filter: /^obsidian$/ }, () => ({
+            path: "obsidian",
+            namespace: "obsidian-stub",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
+            contents: `export const Platform = { isMobile: false };`,
+            loader: "js",
+          }));
+        },
+      },
+    ],
   });
-  const code = built.outputFiles[0].text.replace(/from "@codemirror\/(view|state)"/g, 'from "data:text/javascript,export const Decoration={},EditorView={},ViewPlugin={},RangeSetBuilder=class{}"');
+  const code = built.outputFiles[0].text.replace(
+    /from "@codemirror\/(view|state)"/g,
+    'from "data:text/javascript,export const Decoration={},EditorView={},ViewPlugin={},StateEffect={define:()=>({})},RangeSetBuilder=class{}"'
+  );
   const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
   const lines = ["a", "b", "", "c", "d", "e", "", "f"];
   const get = (n) => lines[n - 1];

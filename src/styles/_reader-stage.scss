@@ -234,6 +234,10 @@ body.e-ink .wf-reader-content {
   }
 }
 
+body.wf-reader-active .status-bar {
+  display: none;
+}
+
 .wf-reader-status-group {
   display: inline-flex;
   align-items: center;
@@ -248,8 +252,19 @@ body.e-ink .wf-reader-content {
   white-space: nowrap;
 }
 
-.wf-reader-meta-label {
+.wf-reader-status-center {
   justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.wf-reader-meta-label {
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -259,6 +274,15 @@ body.e-ink .wf-reader-content {
   font-style: italic;
   font-size: 0.82rem;
   color: var(--text-muted);
+  user-select: none;
+  pointer-events: none;
+}
+
+.wf-reader-remaining {
+  flex: none;
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  white-space: nowrap;
   user-select: none;
   pointer-events: none;
 }
@@ -305,12 +329,13 @@ body.e-ink .wf-reader-content {
   display: none;
 }
 
-.wf-reader-toc-btn {
+.wf-reader-toc-btn,
+.wf-reader-toc-btn[hidden] {
   display: none;
 }
 
 @container wf-leaf (max-width: 49.99rem) {
-  .wf-reader-toc-btn {
+  .wf-reader-toc-btn:not([hidden]) {
     display: inline-flex;
   }
 

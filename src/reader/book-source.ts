@@ -232,7 +232,12 @@ export class VirtualBookSource implements BookSource {
       );
       return sortFolderChapters(notes, (file) => {
         const order = this.app.metadataCache.getFileCache(file)?.frontmatter?.order;
-        return typeof order === "number" && Number.isFinite(order) ? order : null;
+        if (typeof order === "number" && Number.isFinite(order)) return order;
+        if (typeof order === "string" && order.trim() !== "") {
+          const parsed = Number(order);
+          if (Number.isFinite(parsed)) return parsed;
+        }
+        return null;
       });
     }
 
@@ -268,6 +273,15 @@ export class VirtualBookSource implements BookSource {
       }
       for (const entry of split.toc) {
         toc.push({ ...entry, chapter: entry.chapter + chapterBase });
+      }
+      if (split.toc.length === 0) {
+        toc.push({
+          text: file.basename,
+          level: 1,
+          chapter: chapterBase,
+          headingInChapter: -1,
+          line: 0,
+        });
       }
       files.push(file);
       meta.push({ footnotes, bodyLineOffset: lineOffset, bodyLines: body.split("\n") });

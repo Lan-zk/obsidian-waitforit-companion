@@ -254,6 +254,15 @@ export async function runReaderPaginationSuite(page) {
     document.body.appendChild(mdLeaf);
 
     const wideDisplay = getComputedStyle(tocHost).display;
+    tocHost.classList.add("is-right");
+    const rightAnchorStyle = getComputedStyle(tocHost);
+    const rightEdgePos = rightAnchorStyle.right;
+    const rightLeftAuto = rightAnchorStyle.left;
+    const rightCardRight = getComputedStyle(tocCard).right;
+    tocHost.classList.remove("is-right");
+    tocHost.hidden = true;
+    const mdHiddenDisplay = getComputedStyle(tocHost).display;
+    tocHost.hidden = false;
     const closedOpacity = getComputedStyle(tocCard).opacity;
     tocHost.classList.add("is-open");
     const openOpacity = getComputedStyle(tocCard).opacity;
@@ -284,6 +293,10 @@ export async function runReaderPaginationSuite(page) {
       readerNarrowModalDisplay,
       singleLeftMargin,
       wideDisplay,
+      rightEdgePos,
+      rightLeftAuto,
+      rightCardRight,
+      mdHiddenDisplay,
       closedOpacity,
       openOpacity,
       narrowDisplay,
@@ -309,6 +322,10 @@ export async function runReaderPaginationSuite(page) {
   assert.notEqual(featureCheck.readerNarrowModalDisplay, "none", "BookReader TOC modal must show on narrow panes");
   assert.equal(featureCheck.singleLeftMargin, 28, "Single-page mode must enforce 28px centered sheet pad");
   assert.notEqual(featureCheck.wideDisplay, "none", "Markdown left-edge TOC rail must display on wide panes (>= 50rem)");
+  assert.equal(featureCheck.rightEdgePos, "16px", "Markdown right-edge TOC host must anchor to right: 16px");
+  assert.notEqual(featureCheck.rightLeftAuto, "10px", "Right-edge TOC host must release left: 10px");
+  assert.notEqual(featureCheck.rightCardRight, "auto", "Right-edge TOC card must expand leftward from the rail");
+  assert.equal(featureCheck.mdHiddenDisplay, "none", "Markdown TOC host with [hidden] must stay hidden");
   assert.equal(featureCheck.closedOpacity, "0", "Markdown TOC card must stay invisible until hovered or pinned");
   assert.equal(featureCheck.openOpacity, "1", "Markdown TOC card must reveal when .is-open is active");
   assert.equal(featureCheck.narrowDisplay, "none", "Markdown TOC rail must auto-hide on narrow panes (< 50rem)");

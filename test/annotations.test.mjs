@@ -254,3 +254,62 @@ test("extractAnnotationsIndex extracts highlights, underlines, attached & standa
   assert.equal(grouped[1].heading, "Section Two");
   assert.equal(grouped[1].items.length, 1);
 });
+
+test("extractAnnotationsIndex and source-map handle UTF-16 astral emojis and multi-line spans without offset drift", async () => {
+  const { extractAnnotationsIndex, removeHighlight, removeUnderline, matchSelectionInSource } =
+    await loadAnnotationsModule();
+
+  const raw = [
+    "# 6-Color Emojis",
+    "",
+    "==🔴Red one== and ==🟠Orange two== and ==🟡Yellow three== and ==🟢Green four== and ==🔵Blue five== and ==🟣Purple six==.",
+    "",
+    "Prose with 📚 emoji before ==🟡第一句\n第二句== and <u>multi\nline</u>.",
+  ].join("\n");
+
+  const records = extractAnnotationsIndex(raw, { filePath: "emoji.md" });
+  assert.equal(records.length, 8);
+  assert.deepEqual(
+    records.slice(0, 6).map((r) => [r.color, r.quote]),
+    [
+      ["red", "Red one"],
+      ["orange", "Orange two"],
+      ["yellow", "Yellow three"],
+      ["green", "Green four"],
+      ["blue", "Blue five"],
+      ["purple", "Purple six"],
+    ]
+  );
+  assert.equal(records[6].kind, "highlight");
+  assert.equal(records[6].color, "yellow");
+  assert.equal(records[6].quote, "第一句 第二句");
+  assert.equal(records[7].kind, "underline");
+  assert.equal(records[7].quote, "multi line");
+
+  const hlMatch = matchSelectionInSource(raw, {
+    selected: "第一句第二句",
+    prefix: "before ",
+    suffix: " and",
+    hint: 0.8,
+  });
+  assert.equal(hlMatch.ok, true);
+  const removedHl = removeHighlight(raw, {
+    ok: true,
+    rawStart: records[6].rawStart,
+    rawEnd: records[6].rawEnd,
+    plainStart: 0,
+    plainEnd: 0,
+    sameBlock: true,
+  });
+  assert.ok(removedHl.includes("before 第一句\n第二句 and"));
+
+  const removedUl = removeUnderline(raw, {
+    ok: true,
+    rawStart: records[7].rawStart,
+    rawEnd: records[7].rawEnd,
+    plainStart: 0,
+    plainEnd: 0,
+    sameBlock: true,
+  });
+  assert.ok(removedUl.includes("and multi\nline."));
+});

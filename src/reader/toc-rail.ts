@@ -38,6 +38,7 @@ export interface TocRailWidgetOptions<T extends TocDisplayEntry> {
   listClass?: string;
   maxTicks?: number;
   initiallyHidden?: boolean;
+  side?: "left" | "right";
   enableBookmarksTab?: boolean;
   onSelect: (entry: T, index: number, event: MouseEvent) => void;
   getPreview: (entry: T, index: number) => TocPreviewData;
@@ -90,6 +91,8 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   private fullOpen = false;
   private pinned = false;
   private modalOpen = false;
+  private side: "left" | "right" = "left";
+  private disabled = false;
 
   private openTimer: number | null = null;
   private closeTimer: number | null = null;
@@ -104,12 +107,14 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   constructor(private readonly options: TocRailWidgetOptions<T>) {
     this.boundsEl = options.boundsEl ?? options.parentEl;
     this.maxTicks = options.maxTicks ?? 64;
+    this.side = options.side ?? "left";
 
     const hostCls = options.hostClass ? `wf-md-toc-host ${options.hostClass}` : "wf-md-toc-host";
     this.hostEl = options.parentEl.createDiv({
       cls: hostCls,
       attr: options.initiallyHidden ? { hidden: "true" } : undefined,
     });
+    this.hostEl.classList.toggle("is-right", this.side === "right");
 
     this.railEl = this.hostEl.createDiv({
       cls: "wf-md-toc-rail",
@@ -444,9 +449,30 @@ export class TocRailWidget<T extends TocDisplayEntry> {
     this.previewEl.setCssProps({ "--wf-preview-y": `${offsetY}px` });
   }
 
+  setSide(side: "left" | "right"): void {
+    if (this.side === side) return;
+    this.side = side;
+    this.hostEl.classList.toggle("is-right", side === "right");
+  }
+
+  setDisabled(disabled: boolean): void {
+    if (this.disabled === disabled) return;
+    this.disabled = disabled;
+    if (disabled) {
+      this.close(false, true);
+      this.hostEl.hidden = true;
+      return;
+    }
+    this.syncClasses();
+  }
+
   private syncClasses(): void {
-    if (this.options.initiallyHidden) {
+    if (this.disabled) {
+      this.hostEl.hidden = true;
+    } else if (this.options.initiallyHidden) {
       this.hostEl.hidden = this.entries.length === 0 && !this.modalOpen;
+    } else {
+      this.hostEl.hidden = false;
     }
     const fullVisible = this.fullOpen || this.pinned || this.modalOpen;
     this.hostEl.classList.toggle("is-preview-open", this.previewOpen && !fullVisible);
@@ -569,6 +595,16 @@ export class TocRailWidget<T extends TocDisplayEntry> {
     this.syncClasses();
   }
 
+  updateEntrySpans(entries: readonly T[]): void {
+    this.entries = entries;
+    const rows = normalizeTocRows(entries, t("reader.tocUntitled"));
+    this.ticks = buildRailTicks(rows, this.maxTicks);
+    const lenFactors = computeSectionLengthFactors(this.ticks.map((tk) => tk.row.entry.span));
+    for (let i = 0; i < this.tickEls.length && i < this.ticks.length; i++) {
+      this.tickEls[i].setCssProps({ "--wf-tick-len": String(lenFactors[i] ?? 1) });
+    }
+  }
+
   setActiveIndex(activeIndex: number): void {
     this.activeHeadingIndex = activeIndex;
     this.activeTickIndex = findActiveRailTickIndex(this.ticks, activeIndex);
@@ -583,6 +619,7 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   }
 
   setPinned(pinned: boolean): void {
+    if (this.disabled) return;
     if (pinned && this.boundsEl.clientWidth > 0 && this.boundsEl.clientWidth < 800) {
       return;
     }
@@ -615,6 +652,7 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   }
 
   openModal(): void {
+    if (this.disabled) return;
     this.clearTimers();
     this.previewOpen = false;
     this.fullOpen = true;
@@ -629,6 +667,7 @@ export class TocRailWidget<T extends TocDisplayEntry> {
   }
 
   toggleModal(): void {
+    if (this.disabled) return;
     if (this.modalOpen || this.pinned) {
       this.close(true, true);
       return;

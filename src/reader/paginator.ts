@@ -481,6 +481,7 @@ export class ReaderPaginator {
     this.dropCachedChapter(index);
     const el = this.createDetachedContainer();
     while (content.firstChild) el.appendChild(content.firstChild);
+    el.querySelectorAll(".wf-reader-colophon, .wf-reader-mentions").forEach((node) => node.remove());
     this.chapterCache.set(index, {
       el,
       component,
@@ -575,6 +576,12 @@ export class ReaderPaginator {
     this.prefetch = entry;
 
     try {
+      if (source.shouldShowInlineTitle(index)) {
+        el.createEl("h1", {
+          cls: "wf-reader-doc-title inline-title",
+          text: source.getChapterTitle(index),
+        });
+      }
       await MarkdownRenderer.render(
         this.host.app,
         chapterMarkdown,

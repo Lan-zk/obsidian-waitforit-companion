@@ -32,6 +32,8 @@ export interface TocEntry {
   headingInChapter: number;
   /** 0-based line index inside the note body (excluding frontmatter). */
   line: number;
+  /** Optional section length in source lines for rail tick weighting. */
+  span?: number;
 }
 
 export interface ChapterSplit {

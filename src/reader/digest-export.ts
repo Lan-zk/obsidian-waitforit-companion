@@ -157,7 +157,7 @@ async function persistDigest(
     return created;
   }
 
-  const existingRaw = await app.vault.cachedRead(existing);
+  const existingRaw = await app.vault.read(existing);
   const mode = classifyDigestConflict(existingRaw);
   const copyPath = normalizePath(
     nextAvailableCopyPath(targetPath, (p) => app.vault.getAbstractFileByPath(p) !== null)
@@ -263,12 +263,33 @@ export async function saveSelectionAsExcerpt(
     return created;
   }
 
-  const existingRaw = await app.vault.cachedRead(existing);
+  const existingRaw = await app.vault.read(existing);
   const mode = classifyDigestConflict(existingRaw);
   if (mode === "foreign-conflict") {
     const copyPath = normalizePath(
       nextAvailableCopyPath(targetPath, (p) => app.vault.getAbstractFileByPath(p) !== null)
     );
+    const dotIdx = targetPath.lastIndexOf(".");
+    const stemPart = dotIdx >= 0 ? targetPath.slice(0, dotIdx) : targetPath;
+    const extPart = dotIdx >= 0 ? targetPath.slice(dotIdx) : "";
+    for (let n = 2; n <= 50; n++) {
+      const candidate = normalizePath(`${stemPart} (${n})${extPart}`);
+      const candidateFile = app.vault.getAbstractFileByPath(candidate);
+      if (!(candidateFile instanceof TFile)) break;
+      const candRaw = await app.vault.read(candidateFile);
+      if (classifyDigestConflict(candRaw) === "waitforit-existing") {
+        const next = appendSelectionExcerptDocument(candRaw, {
+          excerpt: clean,
+          title: digestTitle,
+          sourcePath: file.path,
+          heading,
+          excerptSectionLabel: t("anno.digestExcerptsHeading"),
+        });
+        await app.vault.modify(candidateFile, next);
+        new Notice(t("anno.excerptSavedNotice", { path: candidateFile.path }));
+        return candidateFile;
+      }
+    }
     await ensureParentFolder(app, copyPath);
     const content = appendSelectionExcerptDocument(null, {
       excerpt: clean,

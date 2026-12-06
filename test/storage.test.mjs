@@ -38,7 +38,7 @@ const DEFAULT_TEST_SETTINGS = {
   bookAnimate: true,
   bookPageStyle: "curl",
   readingFolder: "",
-  enableMarkdownToc: true,
+  tocPosition: "left",
   enableReadingAnnotations: true,
   digestFolder: "Reading Notes",
 };
@@ -76,7 +76,7 @@ test("migrateStorageData losslessly migrates v1 _readingPositions and _layoutRat
   assert.equal(essay.bookId, "file:Notes/Essay.md");
   assert.equal(essay.position.chapterIndex, 2);
   assert.equal(essay.position.ratio, 0.45);
-  assert.equal(essay.position.anchor.snippet, "exact quote");
+  assert.equal(essay.position.anchor.quote, "exact quote");
   assert.deepEqual(essay.bookmarks, []);
   assert.equal(essay.lastReadAt, 1700000123456);
 
@@ -139,4 +139,94 @@ test("pruneBooksLru evicts oldest read records above cap and garbageCollectBooks
   const gc = garbageCollectBooks(pruned, (p) => p !== "Note-4.md");
   assert.equal(gc.removed, 1);
   assert.deepEqual(Object.keys(gc.books).sort(), ["file:Note-3.md", "file:Note-5.md"]);
+});
+
+test("migrateStorageData preserves TextAnchor { v, quote, prefix, hint } for positions and bookmarks", async () => {
+  const { migrateStorageData } = await loadStorageModule();
+  const v2Payload = {
+    schemaVersion: 2,
+    settings: DEFAULT_TEST_SETTINGS,
+    books: {
+      "file:Book.md": {
+        bookId: "file:Book.md",
+        title: "Book",
+        position: {
+          chapterIndex: 1,
+          ratio: 0.42,
+          anchor: { v: 1, quote: "some prose", prefix: "before ", hint: 0.42 },
+          updatedAt: 1700000123000,
+        },
+        bookmarks: [
+          {
+            id: "bm-1",
+            label: "Ch 1",
+            chapterIndex: 1,
+            pageRatio: 0.4,
+            anchor: { v: 1, quote: "mark here", prefix: "", hint: 0.4 },
+            createdAt: 1700000123001,
+          },
+        ],
+        lastReadAt: 1700000123000,
+      },
+    },
+  };
+  const { data } = migrateStorageData(v2Payload, DEFAULT_TEST_SETTINGS);
+  const rec = data.books["file:Book.md"];
+  assert.deepEqual(rec.position.anchor, { v: 1, quote: "some prose", prefix: "before ", hint: 0.42 });
+  assert.deepEqual(rec.bookmarks[0].anchor, { v: 1, quote: "mark here", prefix: "", hint: 0.4 });
+});
+
+test("migrateStorageData maps legacy enableMarkdownToc to tocPosition and preserves right/hidden", async () => {
+  const { migrateStorageData } = await loadStorageModule();
+  const legacyDisabled = migrateStorageData({ schemaVersion: 2, settings: { enableMarkdownToc: false } }, DEFAULT_TEST_SETTINGS);
+  assert.equal(legacyDisabled.data.settings.tocPosition, "hidden");
+  assert.equal("enableMarkdownToc" in legacyDisabled.data.settings, false);
+
+  const legacyEnabled = migrateStorageData({ schemaVersion: 2, settings: { enableMarkdownToc: true } }, DEFAULT_TEST_SETTINGS);
+  assert.equal(legacyEnabled.data.settings.tocPosition, "left");
+
+  const rightPos = migrateStorageData({ schemaVersion: 2, settings: { tocPosition: "right" } }, DEFAULT_TEST_SETTINGS);
+  assert.equal(rightPos.data.settings.tocPosition, "right");
+});
+
+test("upsertBookShelfMeta, removeBookRecord, and renameBookPaths preserve shelf metadata for non-md files", async () => {
+  const {
+    upsertBookShelfMeta,
+    removeBookRecord,
+    renameBookPaths,
+    migrateStorageData,
+  } = await loadStorageModule();
+
+  let books = {};
+  books = upsertBookShelfMeta(
+    books,
+    "file:Books/OldName.epub",
+    { shelfId: "design", onDesk: true, customBlurb: "A book" },
+    { title: "OldName" }
+  );
+  assert.equal(books["file:Books/OldName.epub"].shelf.shelfId, "design");
+
+  const renamed = renameBookPaths(books, "Books/OldName.epub", "Books/NewName.epub", false);
+  assert.equal(renamed.changed, true);
+  const rec = renamed.books["file:Books/NewName.epub"];
+  assert.ok(rec);
+  assert.equal(rec.title, "NewName");
+  assert.equal(rec.shelf.customBlurb, "A book");
+
+  const migrated = migrateStorageData(
+    {
+      schemaVersion: 2,
+      settings: DEFAULT_TEST_SETTINGS,
+      shelves: [{ id: "design", name: "Design" }],
+      books: renamed.books,
+    },
+    DEFAULT_TEST_SETTINGS
+  );
+  assert.equal(migrated.migrated, false);
+  assert.equal(migrated.data.shelves.length, 1);
+  assert.equal(migrated.data.books["file:Books/NewName.epub"].shelf.onDesk, true);
+
+  const removed = removeBookRecord(migrated.data.books, "file:Books/NewName.epub");
+  assert.equal(removed.removed, true);
+  assert.deepEqual(Object.keys(removed.books), []);
 });

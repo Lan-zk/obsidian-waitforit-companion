@@ -1,15 +1,90 @@
-import { parseBookId, toBookId, type BookIdKind, type BookRecord } from "../storage";
+import {
+  parseBookId,
+  toBookId,
+  type BookFormat,
+  type BookIdKind,
+  type BookRecord,
+  type BookStats,
+  type ShelfCategory,
+} from "../storage";
 import { normalizeVaultRelPath } from "./digest-core";
 
 export interface ShelfEntry {
   bookId: string;
   kind: BookIdKind;
+  format: BookFormat;
   path: string;
   title: string;
   progressPct: number;
   lastReadAt: number;
   hasHistory: boolean;
   bookmarkCount: number;
+  annotationCount: number;
+  shelfId: string;
+  onDesk: boolean;
+  author: string;
+  blurb: string;
+  coverPath: string;
+  spineColor: string;
+  addedAt: number;
+  canOpenInReader: boolean;
+  spineHeight: number;
+  spineWidth: number;
+}
+
+export interface ShelfTierGroup {
+  id: string;
+  name: string;
+  isUnclassified: boolean;
+  items: ShelfEntry[];
+}
+
+const SPINE_PALETTE = [
+  "#546358",
+  "#52606e",
+  "#87735b",
+  "#7d564f",
+  "#665c6c",
+] as const;
+
+export function detectBookFormat(relPath: string, kind: BookIdKind): BookFormat {
+  if (kind === "folder") return "folder";
+  if (kind === "moc") return "moc";
+  const lower = relPath.toLowerCase();
+  if (lower.endsWith(".md")) return "md";
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".epub")) return "epub";
+  if (lower.endsWith(".txt")) return "txt";
+  return "other";
+}
+
+function hashString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function defaultSpineColorForId(bookId: string): string {
+  const idx = hashString(bookId) % SPINE_PALETTE.length;
+  return SPINE_PALETTE[idx];
+}
+
+export function estimateBookSpineDimensions(
+  bookId: string,
+  stats?: BookStats
+): { heightPx: number; widthPx: number } {
+  const h = hashString(bookId);
+  const heightPx = 184 + (h % 25);
+  let widthPx = 36 + ((h >>> 4) % 13);
+  if (typeof stats?.totalPages === "number" && stats.totalPages > 0) {
+    widthPx = Math.max(34, Math.min(54, Math.round(34 + Math.min(20, stats.totalPages / 12))));
+  } else if (typeof stats?.wordCount === "number" && stats.wordCount > 0) {
+    widthPx = Math.max(34, Math.min(54, Math.round(34 + Math.min(20, stats.wordCount / 4000))));
+  }
+  return { heightPx, widthPx };
 }
 
 export function computeRecordProgressPct(record: BookRecord): number {
@@ -24,7 +99,7 @@ export function computeRecordProgressPct(record: BookRecord): number {
 export function basenameWithoutExt(relPath: string): string {
   const slash = relPath.lastIndexOf("/");
   const base = slash >= 0 ? relPath.slice(slash + 1) : relPath;
-  return base.replace(/\.md$/i, "") || relPath;
+  return base.replace(/\.(md|pdf|epub|txt)$/i, "") || relPath;
 }
 
 export function isPathInsideFolder(relPath: string, folderPath: string): boolean {
@@ -45,15 +120,30 @@ export function buildShelfEntries(params: {
   for (const rec of params.records) {
     const parsed = parseBookId(rec.bookId);
     if (!parsed || !params.pathExists(parsed.path, parsed.kind)) continue;
+    const format = detectBookFormat(parsed.path, parsed.kind);
+    const dims = estimateBookSpineDimensions(rec.bookId, rec.stats);
+    const shelfMeta = rec.shelf;
     byId.set(rec.bookId, {
       bookId: rec.bookId,
       kind: parsed.kind,
+      format,
       path: parsed.path,
-      title: rec.title?.trim() || basenameWithoutExt(parsed.path),
+      title: shelfMeta?.customTitle?.trim() || rec.title?.trim() || basenameWithoutExt(parsed.path),
       progressPct: computeRecordProgressPct(rec),
       lastReadAt: rec.lastReadAt || rec.position?.updatedAt || 0,
       hasHistory: Boolean(rec.position) || rec.lastReadAt > 0,
       bookmarkCount: rec.bookmarks.length,
+      annotationCount: rec.stats?.annotationCount ?? 0,
+      shelfId: shelfMeta?.shelfId?.trim() || "",
+      onDesk: Boolean(shelfMeta?.onDesk),
+      author: shelfMeta?.customAuthor?.trim() || shelfMeta?.extractedAuthor?.trim() || "",
+      blurb: shelfMeta?.customBlurb?.trim() || shelfMeta?.extractedBlurb?.trim() || "",
+      coverPath: shelfMeta?.customCoverPath?.trim() || "",
+      spineColor: shelfMeta?.spineColor?.trim() || defaultSpineColorForId(rec.bookId),
+      addedAt: shelfMeta?.addedAt ?? 0,
+      canOpenInReader: format === "md" || format === "folder" || format === "moc",
+      spineHeight: dims.heightPx,
+      spineWidth: dims.widthPx,
     });
   }
 
@@ -62,15 +152,29 @@ export function buildShelfEntries(params: {
       if (!isPathInsideFolder(file.path, cleanFolder)) continue;
       const bookId = toBookId(file.path, "file");
       if (byId.has(bookId)) continue;
+      const format = detectBookFormat(file.path, "file");
+      const dims = estimateBookSpineDimensions(bookId);
       byId.set(bookId, {
         bookId,
         kind: "file",
+        format,
         path: file.path,
         title: file.basename,
         progressPct: 0,
         lastReadAt: 0,
         hasHistory: false,
         bookmarkCount: 0,
+        annotationCount: 0,
+        shelfId: "",
+        onDesk: false,
+        author: "",
+        blurb: "",
+        coverPath: "",
+        spineColor: defaultSpineColorForId(bookId),
+        addedAt: 0,
+        canOpenInReader: format === "md",
+        spineHeight: dims.heightPx,
+        spineWidth: dims.widthPx,
       });
     }
   }
@@ -78,14 +182,63 @@ export function buildShelfEntries(params: {
   return Array.from(byId.values()).sort((a, b) => {
     if (a.hasHistory !== b.hasHistory) return a.hasHistory ? -1 : 1;
     if (a.lastReadAt !== b.lastReadAt) return b.lastReadAt - a.lastReadAt;
+    if (a.addedAt !== b.addedAt) return b.addedAt - a.addedAt;
     return a.title.localeCompare(b.title);
   });
 }
 
-export function filterShelfEntries(entries: readonly ShelfEntry[], query: string): ShelfEntry[] {
+export function filterShelfEntries(
+  entries: readonly ShelfEntry[],
+  query: string,
+  formatFilter: BookFormat | "all" = "all"
+): ShelfEntry[] {
   const q = query.trim().toLowerCase();
-  if (!q) return [...entries];
-  return entries.filter(
-    (item) => item.title.toLowerCase().includes(q) || item.path.toLowerCase().includes(q)
-  );
+  return entries.filter((item) => {
+    if (formatFilter !== "all" && item.format !== formatFilter) return false;
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.path.toLowerCase().includes(q) ||
+      item.author.toLowerCase().includes(q)
+    );
+  });
+}
+
+export function groupEntriesByShelves(
+  entries: readonly ShelfEntry[],
+  shelves: readonly ShelfCategory[],
+  unclassifiedLabel: string,
+  allLabel: string
+): ShelfTierGroup[] {
+  if (shelves.length === 0) {
+    return [{ id: "all", name: allLabel, isUnclassified: false, items: [...entries] }];
+  }
+  const shelfIds = new Set(shelves.map((s) => s.id));
+  const groups: ShelfTierGroup[] = shelves.map((s) => ({
+    id: s.id,
+    name: s.name,
+    isUnclassified: false,
+    items: [],
+  }));
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const unclassified: ShelfEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.shelfId && shelfIds.has(entry.shelfId)) {
+      byId.get(entry.shelfId)?.items.push(entry);
+    } else {
+      unclassified.push(entry);
+    }
+  }
+
+  if (unclassified.length > 0) {
+    groups.push({
+      id: "unclassified",
+      name: unclassifiedLabel,
+      isUnclassified: true,
+      items: unclassified,
+    });
+  }
+
+  return groups;
 }

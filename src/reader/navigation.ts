@@ -58,7 +58,7 @@ export function createBookmarkEntry(params: {
   const ratioKey = Math.round(Math.max(0, Math.min(1, params.pageRatio)) * 1000);
   return {
     id: `bm-${createdAt}-${params.chapterIndex}-${ratioKey}`,
-    label: params.label.trim() || `Ch.${params.chapterIndex + 1}`,
+    label: params.label.trim() || t("reader.chapterFallback", { n: params.chapterIndex + 1 }),
     chapterIndex: Math.max(0, params.chapterIndex),
     pageRatio: Math.max(0, Math.min(1, params.pageRatio)),
     ...(params.anchor ? { anchor: params.anchor } : {}),
@@ -101,7 +101,11 @@ export function computeChapterStepTarget(params: {
   const { direction, chapterIndex, chapterCount, page, toc, currentTocIndex, currentHeadingPage } = params;
   if (direction > 0) {
     if (currentTocIndex + 1 < toc.length) {
-      return { kind: "heading", entry: toc[currentTocIndex + 1] };
+      const nextEntry = toc[currentTocIndex + 1];
+      if (nextEntry.chapter > chapterIndex + 1 && chapterIndex + 1 < chapterCount) {
+        return { kind: "chapter", chapterIndex: chapterIndex + 1 };
+      }
+      return { kind: "heading", entry: nextEntry };
     }
     if (chapterIndex + 1 < chapterCount) {
       return { kind: "chapter", chapterIndex: chapterIndex + 1 };
@@ -112,6 +116,10 @@ export function computeChapterStepTarget(params: {
   if (currentTocIndex >= 0 && currentTocIndex < toc.length) {
     if (typeof currentHeadingPage === "number" && currentHeadingPage >= 0 && page > currentHeadingPage) {
       return { kind: "page", page: currentHeadingPage };
+    }
+    if (toc[currentTocIndex].chapter < chapterIndex) {
+      if (page > 0) return { kind: "page", page: 0 };
+      return { kind: "heading", entry: toc[currentTocIndex] };
     }
     if (toc[currentTocIndex].chapter === chapterIndex && page > 0 && currentHeadingPage == null) {
       return { kind: "page", page: 0 };
@@ -478,10 +486,7 @@ export class ReaderNavigation {
     const ratio = totalPages > 1 ? this.host.getPage() / (totalPages - 1) : 0;
     const split = this.host.getSplit();
     const chIdx = this.host.getChapterIndex();
-    const globalRatio =
-      split && split.chapters.length > 0
-        ? (chIdx + ratio) / split.chapters.length
-        : ratio;
+    const globalRatio = this.globalProgress(ratio);
     this.host.plugin.saveReadingPosition(
       source.id,
       {
@@ -866,10 +871,14 @@ export class ReaderNavigation {
     const headingSubpath = subpath.startsWith("#") && !subpath.startsWith("#^") ? subpath.slice(1) : null;
 
     if (dest === file) {
+      const source = this.host.getSource();
       const split = this.host.getSplit();
       if (headingSubpath && split) {
         const want = normalizeHeading(headingSubpath);
-        const entry = split.toc.find((item) => normalizeHeading(item.text) === want);
+        const entry =
+          split.toc.find(
+            (item) => source?.resolveFile(item.chapter) === file && normalizeHeading(item.text) === want
+          ) ?? split.toc.find((item) => normalizeHeading(item.text) === want);
         if (entry) {
           this.goToTocEntry(entry);
           return;
@@ -909,6 +918,7 @@ export class ReaderNavigation {
   commitInteractiveCurlPage(targetPage: number): void {
     this.host.setPage(targetPage);
     this.onUserPageTurn();
+    this.noteReadingPace();
     this.host.applyTransform(true, 0, targetPage, true);
     this.host.updateStatus();
     this.persistCurrentReadingPosition();
@@ -927,6 +937,65 @@ export class ReaderNavigation {
     this.setPendingHeading({ index: entry.headingInChapter, text: entry.text });
     void this.host.renderChapter(entry.chapter);
     this.host.app.workspace.requestSaveLayout();
+  }
+
+  async jumpToAnnotation(line: number, anchor?: TextAnchor | null, filePath?: string | null): Promise<void> {
+    const source = this.host.getSource();
+    const split = this.host.getSplit();
+    if (!source || !split) return;
+    void line;
+    this.pushHistoryCheckpoint();
+
+    let targetChapter = this.host.getChapterIndex();
+    if (filePath) {
+      const matching: number[] = [];
+      for (let i = 0; i < split.chapters.length; i++) {
+        if (source.resolveFile(i)?.path === filePath) matching.push(i);
+      }
+      if (matching.length === 1) {
+        targetChapter = matching[0];
+      } else if (matching.length > 1) {
+        if (anchor) {
+          const subChapters = matching.map((c) => source.readMarkdown(c));
+          const subChars = matching.map((c) => split.chars[c] ?? 0);
+          const subBefore: number[] = [];
+          let acc = 0;
+          for (const len of subChars) {
+            subBefore.push(acc);
+            acc += len;
+          }
+          const idx = findAnchorChapter(subChapters, subBefore, subChars, acc, anchor, anchor.hint ?? 0);
+          targetChapter = matching[idx] ?? matching[0];
+        } else {
+          targetChapter = matching[0];
+        }
+      }
+    } else if (anchor) {
+      targetChapter = findAnchorChapter(
+        split.chapters,
+        split.charsBefore,
+        split.chars,
+        split.totalChars,
+        anchor,
+        anchor.hint ?? 0
+      );
+    }
+
+    if (targetChapter !== this.host.getChapterIndex()) {
+      this.pendingAnchor = anchor ?? null;
+      this.pendingPageRatio = anchor?.hint ?? 0;
+      this.onUserPageTurn();
+      await this.host.renderChapter(targetChapter);
+      return;
+    }
+
+    const total = this.host.getTotalPages();
+    const p = anchor ? this.anchorPage(anchor) : null;
+    if (p !== null) {
+      this.goTo(p, true);
+    } else if (typeof anchor?.hint === "number") {
+      this.goTo(Math.round(Math.max(0, Math.min(1, anchor.hint)) * Math.max(0, total - 1)), true);
+    }
   }
 
   searchBook(query: string): SearchHit[] {
@@ -1124,8 +1193,9 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     text: "›",
     attr: attr(t("reader.nextPage")),
   });
-  const statusMetaEl = statusBar.createSpan({ cls: "wf-reader-meta-label" });
-  const remainingEl = statusBar.createSpan({ cls: "wf-reader-remaining-label" });
+  const centerGroup = statusBar.createDiv({ cls: "wf-reader-status-center" });
+  const statusMetaEl = centerGroup.createSpan({ cls: "wf-reader-meta-label" });
+  const remainingEl = centerGroup.createSpan({ cls: "wf-reader-remaining-label" });
   remainingEl.hidden = true;
 
   const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
@@ -1188,6 +1258,7 @@ export function updateReaderStatusBar(
     globalProgress: number;
     sectionTitle: string;
     remainingLabel?: string | null;
+    tocHidden?: boolean;
   }
 ): void {
   const {
@@ -1201,12 +1272,15 @@ export function updateReaderStatusBar(
     globalProgress,
     sectionTitle,
     remainingLabel = null,
+    tocHidden = false,
   } = params;
 
   handles.prevBtn.disabled = chapterIndex === 0 && page === 0;
   handles.nextBtn.disabled = chapterIndex >= chapterCount - 1 && page >= totalPages - 1;
   if (hasHistoryBack) handles.backBtn.removeAttribute("hidden");
   else handles.backBtn.setAttribute("hidden", "true");
+  if (tocHidden) handles.tocBtn.setAttribute("hidden", "true");
+  else handles.tocBtn.removeAttribute("hidden");
 
   handles.bookmarkBtn.classList.toggle("is-active", isBookmarked);
   handles.bookmarkBtn.setAttribute("aria-pressed", isBookmarked ? "true" : "false");
@@ -1239,4 +1313,85 @@ export function updateReaderStatusBar(
   handles.statusMetaEl.setText(sectionTitle);
   handles.remainingEl.setText(remainingLabel ?? "");
   handles.remainingEl.hidden = !remainingLabel;
+}
+
+export function attachScrubberEvents(
+  handles: ReaderStatusHandles,
+  nav: ReaderNavigation,
+  registerDomEvent: <K extends keyof HTMLElementEventMap>(
+    el: HTMLElement,
+    type: K,
+    cb: (ev: HTMLElementEventMap[K]) => unknown
+  ) => void,
+  updateStatus: () => void
+): void {
+  let scrubbing = false;
+  let activeRatio = 0;
+
+  const computeRatio = (clientX: number): number => {
+    const rect = handles.scrubberEl.getBoundingClientRect();
+    if (!(rect.width > 0)) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const updateScrubUi = (ratio: number) => {
+    activeRatio = ratio;
+    const preview = nav.previewGlobalRatio(ratio);
+    handles.scrubberEl.setCssProps({ "--wf-scrub-pct": `${(ratio * 100).toFixed(2)}%` });
+    handles.scrubPreviewEl.setText(`${preview.pct}% · ${preview.label}`);
+    handles.scrubPreviewEl.hidden = false;
+  };
+
+  registerDomEvent(handles.scrubberEl, "pointerdown", (e: PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    scrubbing = true;
+    handles.scrubberEl.classList.add("is-scrubbing");
+    try {
+      handles.scrubberEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture failure on synthetic pointers
+    }
+    updateScrubUi(computeRatio(e.clientX));
+  });
+
+  registerDomEvent(handles.scrubberEl, "pointermove", (e: PointerEvent) => {
+    if (!scrubbing) return;
+    e.stopPropagation();
+    updateScrubUi(computeRatio(e.clientX));
+  });
+
+  const endScrub = (commit: boolean, e: PointerEvent) => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    handles.scrubberEl.classList.remove("is-scrubbing");
+    handles.scrubPreviewEl.hidden = true;
+    try {
+      handles.scrubberEl.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (commit) void nav.goToGlobalRatio(activeRatio);
+    else updateStatus();
+  };
+
+  registerDomEvent(handles.scrubberEl, "pointerup", (e: PointerEvent) => {
+    e.stopPropagation();
+    endScrub(true, e);
+  });
+  registerDomEvent(handles.scrubberEl, "pointercancel", (e: PointerEvent) => {
+    endScrub(false, e);
+  });
+  registerDomEvent(handles.scrubberEl, "keydown", (e: KeyboardEvent) => {
+    const cur = Number(handles.scrubberEl.getAttribute("aria-valuenow") ?? "0") / 100;
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = Math.min(1, cur + 0.05);
+    else if (e.key === "ArrowLeft") next = Math.max(0, cur - 0.05);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = 1;
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void nav.goToGlobalRatio(next);
+  });
 }

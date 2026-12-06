@@ -15,7 +15,8 @@ import {
   type LpInlineRef,
 } from "../reader/footnotes";
 import { stripFrontmatter } from "../reader/markdown-utils";
-import { openInlineFootnoteQuickEdit } from "./marginalia-authoring";
+import { closeInlineFootnoteQuickEdit, openInlineFootnoteQuickEdit } from "./marginalia-authoring";
+import { wfRefreshEditorDecorations } from "./typewriter-focus";
 
 function estimateAsideLines(text: string): number {
   let units = 3;
@@ -124,7 +125,10 @@ export function createLpFootnoteExtension(plugin: WaitforitCompanionPlugin): Ext
       }
 
       update(update: ViewUpdate): void {
-        if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        const refresh = update.transactions.some((tr) =>
+          tr.effects.some((e) => e.is(wfRefreshEditorDecorations))
+        );
+        if (update.docChanged || update.selectionSet || update.viewportChanged || refresh) {
           this.decorations = this.buildDecorations(update.view);
         }
       }
@@ -207,6 +211,10 @@ export function createLpFootnoteExtension(plugin: WaitforitCompanionPlugin): Ext
         }
 
         return builder.finish();
+      }
+
+      destroy(): void {
+        closeInlineFootnoteQuickEdit();
       }
     },
     {

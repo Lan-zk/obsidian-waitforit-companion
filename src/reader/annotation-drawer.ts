@@ -2,9 +2,11 @@ import { setIcon, type App, type TFile } from "obsidian";
 import { t, type MessageKey } from "../i18n";
 import {
   addFootnoteAnnotation,
+  computeAppendFootnoteEdit,
   deleteFootnoteAnnotation,
   extractAnnotationsIndex,
   filterAnnotationRecords,
+  findFootnoteDefSpan,
   groupAnnotationsByHeading,
   HIGHLIGHT_COLORS,
   removeHighlight,
@@ -42,23 +44,22 @@ function pulseMatchingTarget(containerEl: HTMLElement | null, rec: AnnotationRec
   const snippet = rec.quote.replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
   if (!snippet) return;
 
-  const candidates = Array.from(
-    containerEl.querySelectorAll<HTMLElement>("mark, u, sup.footnote-ref, .wf-reader-fn, p, li, blockquote")
-  );
-  let target: HTMLElement | null = null;
-  for (const el of candidates) {
-    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (text && text.includes(snippet)) {
-      target = el;
-      break;
+  const findMatch = (selector: string): HTMLElement | null => {
+    for (const el of Array.from(containerEl.querySelectorAll<HTMLElement>(selector))) {
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (text && text.includes(snippet)) return el;
     }
-  }
+    return null;
+  };
+  const target =
+    findMatch("mark, u, sup.footnote-ref, .wf-reader-fn") ??
+    findMatch("p, li, blockquote");
   if (!target) return;
 
   target.classList.remove("wf-anno-pulse");
   void target.offsetWidth;
   target.classList.add("wf-anno-pulse");
-  window.setTimeout(() => target?.classList.remove("wf-anno-pulse"), 1400);
+  window.setTimeout(() => target.classList.remove("wf-anno-pulse"), 1400);
 }
 
 /**
@@ -224,7 +225,10 @@ export class AnnotationDrawer {
   }
 
   private fileForRecord(rec: AnnotationRecord): TFile | null {
-    return this.collectFiles().find((file) => file.path === rec.filePath) ?? this.opts.adapter.getFile();
+    if (rec.filePath) {
+      return this.collectFiles().find((file) => file.path === rec.filePath) ?? null;
+    }
+    return this.opts.adapter.getFile();
   }
 
   async refresh(): Promise<void> {
@@ -263,10 +267,14 @@ export class AnnotationDrawer {
       return;
     }
 
+    const multiFile = this.collectFiles().length > 1;
     const groups = groupAnnotationsByHeading(filtered, t("reader.tocUntitled"));
     for (const group of groups) {
       const groupEl = this.listEl.createDiv({ cls: "wf-anno-drawer-group" });
-      groupEl.createDiv({ cls: "wf-anno-drawer-heading", text: group.heading });
+      const firstPath = group.items[0]?.filePath;
+      const prefix =
+        multiFile && firstPath ? `${firstPath.split("/").pop()?.replace(/\.md$/i, "") ?? ""} · ` : "";
+      groupEl.createDiv({ cls: "wf-anno-drawer-heading", text: `${prefix}${group.heading}` });
 
       for (const rec of group.items) {
         this.renderItem(groupEl, rec);
@@ -275,10 +283,20 @@ export class AnnotationDrawer {
   }
 
   private renderItem(parent: HTMLElement, rec: AnnotationRecord): void {
-    const card = parent.createDiv({ cls: "wf-anno-drawer-item" });
+    const card = parent.createDiv({
+      cls: "wf-anno-drawer-item",
+      attr: { role: "button", tabindex: "0" },
+    });
     card.addEventListener("click", (evt) => {
       evt.stopPropagation();
       void this.jumpToRecord(rec);
+    });
+    card.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" || evt.key === " ") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        void this.jumpToRecord(rec);
+      }
     });
 
     const topRow = card.createDiv({ cls: "wf-anno-drawer-item-top" });
@@ -362,11 +380,23 @@ export class AnnotationDrawer {
       if (!nextText) return;
       void this.saveInlineNote(rec, nextText);
     });
+    textarea.addEventListener("keydown", (evt) => {
+      if (evt.key === "Escape") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.editingId = null;
+        this.renderList();
+      } else if ((evt.metaKey || evt.ctrlKey) && evt.key === "Enter") {
+        evt.preventDefault();
+        const nextText = textarea.value.trim();
+        if (nextText) void this.saveInlineNote(rec, nextText);
+      }
+    });
     window.setTimeout(() => textarea.focus(), 10);
   }
 
   private async jumpToRecord(rec: AnnotationRecord): Promise<void> {
-    await this.opts.adapter.scrollToLine?.(rec.line, rec.anchor);
+    await this.opts.adapter.scrollToLine?.(rec.line, rec.anchor, rec.filePath ?? null);
     window.setTimeout(() => {
       pulseMatchingTarget(this.opts.adapter.getContainerEl(), rec);
     }, 60);
@@ -381,11 +411,14 @@ export class AnnotationDrawer {
     if (!file) return;
     this.mutating = true;
     try {
-      this.opts.adapter.beforeMutation?.();
       const changed = await this.opts.mutateFile(file, (raw) => {
         if (rec.footnoteLabel) {
-          const updated = updateFootnoteAnnotation(raw, rec.footnoteLabel, noteText);
-          return updated === raw ? null : updated;
+          if (findFootnoteDefSpan(raw, rec.footnoteLabel)) {
+            const updated = updateFootnoteAnnotation(raw, rec.footnoteLabel, noteText);
+            return updated === raw ? null : updated;
+          }
+          const edit = computeAppendFootnoteEdit(raw, rec.footnoteLabel, noteText);
+          return raw.slice(0, edit.from) + edit.insert + raw.slice(edit.to);
         }
         const added = addFootnoteAnnotation(raw, {
           ok: true,
@@ -399,7 +432,6 @@ export class AnnotationDrawer {
       });
       this.editingId = null;
       if (changed) {
-        await this.opts.adapter.refreshAfterMutation(file);
         await this.refresh();
       }
     } finally {
@@ -413,7 +445,6 @@ export class AnnotationDrawer {
     if (!file) return;
     this.mutating = true;
     try {
-      this.opts.adapter.beforeMutation?.();
       const changed = await this.opts.mutateFile(file, (raw) => {
         let next = raw;
         if (rec.kind === "highlight") {
@@ -442,7 +473,6 @@ export class AnnotationDrawer {
       });
       this.editingId = null;
       if (changed) {
-        await this.opts.adapter.refreshAfterMutation(file);
         await this.refresh();
       }
     } finally {

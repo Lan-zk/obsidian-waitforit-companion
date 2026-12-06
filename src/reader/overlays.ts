@@ -3,13 +3,16 @@
  * drawer (`BKR-02`), in-reader Footnote Popover (`MAR-02`), and inline Search
  * bar (`BKR-05`). Uses Obsidian's DOM helpers and CSS custom properties only.
  */
-import { Component, MarkdownRenderer, setIcon, type App } from "obsidian";
+import { Component, MarkdownRenderer, setIcon, type App, type TFile } from "obsidian";
 import { t } from "../i18n";
-import type { WaitforitCompanionSettings } from "../settings";
+import type { WaitforitCompanionSettings, TocPosition } from "../settings";
+import type { BookSource } from "./book-source";
+import { extractAnnotationsIndex } from "./annotations";
 import { extractFrontmatter } from "./chapters";
 import type { TocEntry } from "./chapters";
 import type { SearchHit } from "./search";
 import { TocRailWidget, type TocBookmarkItem, type TocPreviewData } from "./toc-rail";
+import { renderLinkedMentionsSection } from "./backlinks";
 
 export function countReadableWords(rawMarkdown: string): number {
   const { body } = extractFrontmatter(rawMarkdown);
@@ -100,6 +103,49 @@ export function renderBookColophon(
   return box;
 }
 
+export async function renderEndOfBookSections(params: {
+  app: App;
+  contentEl: HTMLElement;
+  source: BookSource;
+  totalChars: number;
+  estimatedPages: number;
+  isStale: () => boolean;
+  onExportDigest: () => void;
+  onOpenShelf: () => void;
+  onExitReader: () => void;
+  onOpenMention: (file: TFile) => void;
+}): Promise<void> {
+  const { app, contentEl, source, totalChars, estimatedPages, isStale } = params;
+  const files = source.getFiles();
+  let words = Math.max(1, Math.round(totalChars / 2));
+  let annotations = 0;
+  if (files.length > 0) {
+    words = 0;
+    for (const file of files) {
+      const raw = await app.vault.cachedRead(file);
+      if (isStale()) return;
+      words += countReadableWords(raw);
+      annotations += extractAnnotationsIndex(raw, { filePath: file.path }).length;
+    }
+  }
+  if (isStale()) return;
+  renderBookColophon(contentEl, {
+    title: source.title,
+    stats: { words, pages: estimatedPages, annotations },
+    hasFile: files.length > 0,
+    onExportDigest: params.onExportDigest,
+    onOpenShelf: params.onOpenShelf,
+    onExitReader: params.onExitReader,
+  });
+  await renderLinkedMentionsSection({
+    app,
+    contentEl,
+    source,
+    isStale,
+    onOpenMention: params.onOpenMention,
+  });
+}
+
 export class ReaderAppearancePopover {
   private rootEl: HTMLDivElement | null = null;
   private scaleValEl: HTMLSpanElement | null = null;
@@ -164,15 +210,15 @@ export class ReaderAppearancePopover {
     scaleRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaScale") });
     const scaleGroup = scaleRow.createDiv({ cls: "wf-reader-aa-seg" });
     const decBtn = scaleGroup.createEl("button", {
-      cls: "wf-reader-aa-btn",
+      cls: "wf-reader-aa-opt",
       text: "A−",
-      attr: { type: "button" },
+      attr: { type: "button", "aria-label": t("reader.aaDecrease") },
     });
     this.scaleValEl = scaleGroup.createSpan({ cls: "wf-reader-aa-val" });
     const incBtn = scaleGroup.createEl("button", {
-      cls: "wf-reader-aa-btn",
+      cls: "wf-reader-aa-opt",
       text: "A+",
-      attr: { type: "button" },
+      attr: { type: "button", "aria-label": t("reader.aaIncrease") },
     });
     decBtn.addEventListener("click", () => this.stepScale(-0.05));
     incBtn.addEventListener("click", () => this.stepScale(0.05));
@@ -189,7 +235,7 @@ export class ReaderAppearancePopover {
     ];
     for (const [val, label] of modes) {
       const btn = modeGroup.createEl("button", {
-        cls: "wf-reader-aa-btn",
+        cls: "wf-reader-aa-opt",
         text: label,
         attr: { type: "button" },
       });
@@ -211,7 +257,7 @@ export class ReaderAppearancePopover {
     ];
     for (const [val, label] of styles) {
       const btn = styleGroup.createEl("button", {
-        cls: "wf-reader-aa-btn",
+        cls: "wf-reader-aa-opt",
         text: label,
         attr: { type: "button" },
       });
@@ -225,7 +271,7 @@ export class ReaderAppearancePopover {
     const animRow = body.createDiv({ cls: "wf-reader-aa-row" });
     animRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaAnimate") });
     this.animBtn = animRow.createEl("button", {
-      cls: "wf-reader-aa-btn wf-reader-aa-toggle",
+      cls: "wf-reader-aa-opt wf-reader-aa-toggle",
       attr: { type: "button" },
     });
     this.animBtn.addEventListener("click", () => {
@@ -246,19 +292,30 @@ export class ReaderAppearancePopover {
     this.syncState();
   }
 
+  reposition(): void {
+    if (!this.rootEl) return;
+    this.rootEl.classList.toggle("is-sheet", this.viewport.clientWidth < 560);
+  }
+
   syncState(): void {
     if (!this.rootEl) return;
+    this.reposition();
     const s = this.getSettings();
     this.scaleValEl?.setText(`${Math.round(s.bookFontScale * 100)}%`);
     for (const [mode, btn] of this.layoutBtns.entries()) {
-      btn.classList.toggle("is-active", s.bookPageMode === mode);
+      const active = s.bookPageMode === mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
     }
     for (const [style, btn] of this.styleBtns.entries()) {
-      btn.classList.toggle("is-active", s.bookPageStyle === style);
+      const active = s.bookPageStyle === style;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.disabled = !s.bookAnimate;
     }
     if (this.animBtn) {
       this.animBtn.classList.toggle("is-active", s.bookAnimate);
-      this.animBtn.setText(s.bookAnimate ? "ON" : "OFF");
+      this.animBtn.setText(s.bookAnimate ? t("reader.aaOn") : t("reader.aaOff"));
       this.animBtn.setAttribute("aria-pressed", s.bookAnimate ? "true" : "false");
     }
   }
@@ -312,6 +369,15 @@ export class BookTocRail {
 
   setBookmarks(items: readonly TocBookmarkItem[]): void {
     this.widget.setBookmarks(items);
+  }
+
+  setPosition(position: TocPosition): void {
+    if (position === "hidden") {
+      this.widget.setDisabled(true);
+      return;
+    }
+    this.widget.setSide(position);
+    this.widget.setDisabled(false);
   }
 
   setEntries(entries: readonly TocEntry[], activeIndex: number): void {

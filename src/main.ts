@@ -3,7 +3,7 @@ import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, TFolder } f
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
-import { createTypewriterFocusExtension } from "./editor/typewriter-focus";
+import { createTypewriterFocusExtension, wfRefreshEditorDecorations } from "./editor/typewriter-focus";
 import { MarginaliaReference } from "./editor/marginalia-reference";
 import {
   closeInlineFootnoteQuickEdit,
@@ -19,7 +19,7 @@ import { adaptiveChapterTargets } from "./reader/chapters";
 import { SingleFileBookSource, VirtualBookSource, type BookSource } from "./reader/book-source";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
 import { findLightboxTarget, PaperLightbox } from "./reader/lightbox";
-import { ReadingShelfModal } from "./reader/shelf-modal";
+import { BookshelfView, BOOKSHELF_VIEW_TYPE } from "./reader/bookshelf-view";
 import { exportEditorialHtmlBook } from "./export/html-book";
 import {
   DEFAULT_SETTINGS,
@@ -36,16 +36,20 @@ import {
   normalizeSettings,
   parseBookId,
   removeBookBookmarkEntry,
+  removeBookRecord,
   renameBookPaths,
   toBookId,
   upsertBookRecordPosition,
+  upsertBookShelfMeta,
   type BookId,
   type BookIdKind,
   type BookmarkEntry,
   type BookRecord,
+  type BookShelfMeta,
   type BookStats,
   type PersistedPluginDataV2,
   type SavedReadingPosition,
+  type ShelfCategory,
 } from "./storage";
 import { applyTypographyToBody, clearTypographyFromBody } from "./typography";
 
@@ -68,6 +72,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private layoutRate = 0;
   private persistedLayoutRate = 0;
   private bookRecords: Record<string, BookRecord> = {};
+  private shelves: ShelfCategory[] = [];
   private positionSaveTimer: number | null = null;
 
   async onload(): Promise<void> {
@@ -112,6 +117,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
         this.settings.enableSidenotes = !this.settings.enableSidenotes;
         await this.saveSettings();
         this.syncSidenotes();
+        this.syncLpFootnotes();
       },
     });
 
@@ -173,6 +179,11 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
     this.marginaliaReference = new MarginaliaReference(this.app);
     this.registerView(BOOK_READER_VIEW_TYPE, (leaf) => new BookReaderView(leaf, this));
+    this.registerView(BOOKSHELF_VIEW_TYPE, (leaf) => new BookshelfView(leaf, this));
+
+    this.addRibbonIcon("library", t("cmd.openReadingShelf"), () => {
+      void this.openReadingShelf();
+    });
 
     this.addCommand({
       id: "open-book-reader",
@@ -199,6 +210,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       id: "toggle-book-reader-toc",
       name: t("cmd.toggleBookToc"),
       checkCallback: (checking: boolean) => {
+        if (this.settings.tocPosition === "hidden") return false;
         const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
         if (!readerView) return false;
         if (!checking) {
@@ -238,6 +250,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       id: "toggle-markdown-toc",
       name: t("cmd.toggleMarkdownToc"),
       checkCallback: (checking: boolean) => {
+        if (this.settings.tocPosition === "hidden") return false;
         const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!markdownView?.file) return false;
         if (!checking) {
@@ -466,6 +479,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, abstractFile) => {
         if (abstractFile instanceof TFolder) {
+          if (!abstractFile.path) return;
           menu.addItem((item) => {
             item
               .setTitle(t("action.readFolderAsBook"))
@@ -474,25 +488,55 @@ export default class WaitforitCompanionPlugin extends Plugin {
                 void this.openBookById(`folder:${abstractFile.path}`);
               });
           });
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.addToShelf"))
+              .setIcon("book-plus")
+              .onClick(() => {
+                void this.addBookToShelf(`folder:${abstractFile.path}`, abstractFile.name);
+              });
+          });
           return;
         }
-        if (!(abstractFile instanceof TFile) || abstractFile.extension !== "md") return;
-        menu.addItem((item) => {
-          item
-            .setTitle(t("action.readAsBook"))
-            .setIcon("book-open")
-            .onClick(() => {
-              void this.openBookReader(abstractFile);
-            });
-        });
-        menu.addItem((item) => {
-          item
-            .setTitle(t("action.readAsVirtualBook"))
-            .setIcon("book-copy")
-            .onClick(() => {
-              void this.openBookById(`moc:${abstractFile.path}`);
-            });
-        });
+        if (!(abstractFile instanceof TFile)) return;
+        const ext = abstractFile.extension.toLowerCase();
+        if (ext === "md") {
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.readAsBook"))
+              .setIcon("book-open")
+              .onClick(() => {
+                void this.openBookReader(abstractFile);
+              });
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.readAsVirtualBook"))
+              .setIcon("book-copy")
+              .onClick(() => {
+                void this.openBookById(`moc:${abstractFile.path}`);
+              });
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.addToShelf"))
+              .setIcon("book-plus")
+              .onClick(() => {
+                void this.addBookToShelf(`file:${abstractFile.path}`, abstractFile.basename);
+              });
+          });
+          return;
+        }
+        if (ext === "pdf" || ext === "epub" || ext === "txt") {
+          menu.addItem((item) => {
+            item
+              .setTitle(t("action.addToShelf"))
+              .setIcon("book-plus")
+              .onClick(() => {
+                void this.addBookToShelf(`file:${abstractFile.path}`, abstractFile.basename);
+              });
+          });
+        }
       })
     );
 
@@ -505,23 +549,31 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.readingAnnotations = new ReadingAnnotationController(this);
       this.readingAnnotations.mount();
       this.syncMarkdownHeaderActions();
+      this.syncActiveReaderBodyClass();
     });
 
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.scrollFade?.scheduleRefreshAll();
         this.syncMarkdownHeaderActions();
+        this.syncActiveReaderBodyClass();
       })
     );
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
         this.scrollFade?.scheduleRefreshAll();
         this.syncMarkdownHeaderActions();
+        this.syncActiveReaderBodyClass();
+        this.marginaliaReference?.clear();
+        closeInlineFootnoteQuickEdit();
       })
     );
     this.registerEvent(
       this.app.workspace.on("file-open", () => {
         this.syncMarkdownHeaderActions();
+        this.syncActiveReaderBodyClass();
+        this.marginaliaReference?.clear();
+        closeInlineFootnoteQuickEdit();
       })
     );
     this.registerEvent(
@@ -566,8 +618,16 @@ export default class WaitforitCompanionPlugin extends Plugin {
       "wf-sidenotes-active",
       "wf-sidenotes-hide-floated",
       "wf-typewriter-mode",
-      "wf-para-focus"
+      "wf-para-focus",
+      "wf-reader-active"
     );
+  }
+
+  private syncActiveReaderBodyClass(): void {
+    const isReader = this.app.workspace.getActiveViewOfType(BookReaderView) !== null;
+    this.forEachWorkspaceBody((body) => {
+      body.classList.toggle("wf-reader-active", isReader);
+    });
   }
 
   syncTypography(): void {
@@ -576,6 +636,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
   syncMarkdownToc(): void {
     this.markdownToc?.syncEnabled();
+    this.syncBookReader();
   }
 
   syncReadingAnnotations(): void {
@@ -653,30 +714,51 @@ export default class WaitforitCompanionPlugin extends Plugin {
   }
 
   /** Syncs automatic sidenotes and bottom-footnote visibility classes on `body`. */
+  private forEachWorkspaceBody(fn: (body: HTMLElement) => void): void {
+    const seen = new Set<HTMLElement>();
+    if (document.body) {
+      seen.add(document.body);
+      fn(document.body);
+    }
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const body = leaf.view.containerEl.ownerDocument.body;
+      if (body && !seen.has(body)) {
+        seen.add(body);
+        fn(body);
+      }
+    }
+  }
+
   syncSidenotes(): void {
     const active = this.settings.enableSidenotes;
-    document.body.classList.toggle("wf-sidenotes-active", active);
-    document.body.classList.toggle(
-      "wf-sidenotes-hide-floated",
-      active && this.settings.hideBottomFootnotesWhenFloated
-    );
+    this.forEachWorkspaceBody((body) => {
+      body.classList.toggle("wf-sidenotes-active", active);
+      body.classList.toggle(
+        "wf-sidenotes-hide-floated",
+        active && this.settings.hideBottomFootnotesWhenFloated
+      );
+    });
   }
 
   /** Syncs typewriter / paragraph focus body classes and refreshes open editors. */
   syncWritingModes(): void {
-    document.body.classList.toggle("wf-typewriter-mode", this.settings.typewriterMode);
-    document.body.classList.toggle("wf-para-focus", this.settings.paragraphFocus);
+    this.forEachWorkspaceBody((body) => {
+      body.classList.toggle("wf-typewriter-mode", this.settings.typewriterMode);
+      body.classList.toggle("wf-para-focus", this.settings.paragraphFocus);
+    });
     this.syncLpFootnotes();
   }
 
-  /** Triggers CM6 view updates across open editors after toggling `enableSidenotes`. */
+  /** Triggers CM6 view updates across open editors after toggling `enableSidenotes` or writing modes. */
   syncLpFootnotes(): void {
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
       if (view instanceof MarkdownView && view.editor) {
-        const cm = (view.editor as unknown as { cm?: { dispatch: (tr: Record<string, never>) => void } }).cm;
+        const cm = (
+          view.editor as unknown as { cm?: { dispatch: (tr: { effects: unknown }) => void } }
+        ).cm;
         if (cm && typeof cm.dispatch === "function") {
-          cm.dispatch({});
+          cm.dispatch({ effects: wfRefreshEditorDecorations.of() });
         }
       }
     }
@@ -744,28 +826,12 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.schedulePersistedSave(flushNow);
   }
 
-  updateBookStats(target: string, stats: BookStats, meta?: { title?: string; kind?: BookIdKind }): void {
-    const bookId = toBookId(target, meta?.kind ?? "file");
-    const existing = this.bookRecords[bookId];
-    this.bookRecords = {
-      ...this.bookRecords,
-      [bookId]: {
-        bookId,
-        ...(meta?.title ? { title: meta.title } : existing?.title ? { title: existing.title } : {}),
-        position: existing?.position ?? null,
-        bookmarks: existing?.bookmarks ?? [],
-        lastReadAt: existing?.lastReadAt ?? Date.now(),
-        stats: { ...(existing?.stats ?? {}), ...stats },
-      },
-    };
-    this.schedulePersistedSave(false);
-  }
-
   renameReadingPosition(oldPath: string, newPath: string, isFolder = false): void {
     const res = renameBookPaths(this.bookRecords, oldPath, newPath, isFolder);
     if (!res.changed) return;
     this.bookRecords = res.books;
     this.schedulePersistedSave(false);
+    this.refreshBookshelfViews();
   }
 
   deleteReadingPosition(filePath: string, isFolder = false): void {
@@ -773,34 +839,92 @@ export default class WaitforitCompanionPlugin extends Plugin {
     if (!res.changed) return;
     this.bookRecords = res.books;
     this.schedulePersistedSave(false);
+    this.refreshBookshelfViews();
   }
 
   private runBookRecordsGc(): void {
     if (this.app.vault.getFiles().length === 0) return;
-    const res = garbageCollectBooks(
-      this.bookRecords,
-      (targetPath) => this.app.vault.getAbstractFileByPath(targetPath) !== null
-    );
+    const res = garbageCollectBooks(this.bookRecords, (targetPath, kind) => {
+      const file = this.app.vault.getAbstractFileByPath(targetPath);
+      if (kind === "folder") return file instanceof TFolder;
+      if (kind === "moc") return file instanceof TFile && file.extension === "md";
+      return file instanceof TFile;
+    });
     if (res.removed > 0) {
       this.bookRecords = res.books;
       this.schedulePersistedSave(false);
+      this.refreshBookshelfViews();
     }
   }
 
-  /** Opens the minimalist paper-and-ink reading shelf modal. */
-  openReadingShelf(): void {
-    new ReadingShelfModal(this.app, this, (entry) => {
-      void this.openBookById(entry.bookId);
-    }).open();
+  getShelves(): readonly ShelfCategory[] {
+    return this.shelves;
+  }
+
+  async addShelfCategory(name: string): Promise<ShelfCategory> {
+    const clean = name.trim();
+    const cat: ShelfCategory = { id: `shelf-${Date.now()}`, name: clean };
+    this.shelves = [...this.shelves, cat];
+    await this.saveSettings();
+    this.refreshBookshelfViews();
+    return cat;
+  }
+
+  async addBookToShelf(bookId: string, title: string, shelfId = ""): Promise<void> {
+    this.bookRecords = upsertBookShelfMeta(
+      this.bookRecords,
+      bookId,
+      {
+        ...(shelfId ? { shelfId } : {}),
+        addedAt: Date.now(),
+      },
+      { title, maxEntries: MAX_BOOK_RECORDS }
+    );
+    await this.saveSettings();
+    new Notice(t("shelf.addedNotice", { title }));
+    this.refreshBookshelfViews();
+  }
+
+  async updateBookShelfMeta(bookId: string, patch: Partial<BookShelfMeta>): Promise<void> {
+    this.bookRecords = upsertBookShelfMeta(this.bookRecords, bookId, patch, {
+      maxEntries: MAX_BOOK_RECORDS,
+    });
+    await this.saveSettings();
+  }
+
+  async removeBookFromShelf(bookId: string): Promise<void> {
+    const res = removeBookRecord(this.bookRecords, bookId);
+    if (!res.removed) return;
+    this.bookRecords = res.books;
+    await this.saveSettings();
+    this.refreshBookshelfViews();
+  }
+
+  refreshBookshelfViews(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(BOOKSHELF_VIEW_TYPE)) {
+      if (leaf.view instanceof BookshelfView) leaf.view.refresh();
+    }
+  }
+
+  /** Opens or reveals the standalone Bookshelf tab. */
+  async openReadingShelf(): Promise<void> {
+    const existing = this.app.workspace.getLeavesOfType(BOOKSHELF_VIEW_TYPE)[0];
+    if (existing) {
+      this.app.workspace.revealLeaf(existing);
+      return;
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.setViewState({ type: BOOKSHELF_VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
   }
 
   /** Re-opens the most recently read existing book from storage. */
   async continueLastReading(): Promise<void> {
     for (const rec of this.getRecentBooks()) {
-      if (await this.openBookById(rec.bookId)) return;
+      if (await this.openBookById(rec.bookId, { silent: true })) return;
     }
     new Notice(t("shelf.noRecentNotice"));
-    this.openReadingShelf();
+    void this.openReadingShelf();
   }
 
   /** Resolves a persisted book id (`file:` / `moc:` / `folder:`) into a fresh BookSource. */
@@ -817,12 +941,33 @@ export default class WaitforitCompanionPlugin extends Plugin {
       : new SingleFileBookSource(this.app, target);
   }
 
-  /** Opens any persisted book id in the book reader; returns false when it no longer resolves. */
-  async openBookById(bookId: string): Promise<boolean> {
+  /** Opens any persisted book id in the reader or native file viewer; returns false when missing. */
+  async openBookById(bookId: string, opts?: { silent?: boolean }): Promise<boolean> {
+    const parsed = parseBookId(bookId);
+    if (!parsed) return false;
+    const target = this.app.vault.getAbstractFileByPath(parsed.path);
+    if (parsed.kind === "file" && target instanceof TFile && target.extension !== "md") {
+      this.bookRecords = upsertBookShelfMeta(
+        this.bookRecords,
+        bookId,
+        { addedAt: this.bookRecords[bookId]?.shelf?.addedAt ?? Date.now() },
+        { maxEntries: MAX_BOOK_RECORDS }
+      );
+      if (this.bookRecords[bookId]) {
+        this.bookRecords[bookId] = { ...this.bookRecords[bookId], lastReadAt: Date.now() };
+      }
+      this.schedulePersistedSave(false);
+      const currentLeaf = this.app.workspace.getLeaf(false);
+      const leaf = currentLeaf.getViewState().pinned ? this.app.workspace.getLeaf("tab") : currentLeaf;
+      await leaf.openFile(target);
+      this.refreshBookshelfViews();
+      return true;
+    }
+
     const source = this.createBookSource(bookId);
     if (!source) return false;
     if (source instanceof VirtualBookSource && (await source.resolveFiles()).length === 0) {
-      new Notice(t("book.emptyVirtualNotice"));
+      if (!opts?.silent) new Notice(t("book.emptyVirtualNotice"));
       return false;
     }
     const currentLeaf = this.app.workspace.getLeaf(false);
@@ -910,6 +1055,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.persistedLayoutRate = data.layoutRate;
     }
     this.bookRecords = data.books;
+    this.shelves = data.shelves ?? [];
     if (migrated) {
       await this.saveSettings();
     }
@@ -920,6 +1066,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       schemaVersion: 2,
       settings: this.settings,
       ...(this.layoutRate > 0 ? { layoutRate: this.layoutRate } : {}),
+      ...(this.shelves.length > 0 ? { shelves: this.shelves } : {}),
       books: this.bookRecords,
     };
     await this.saveData(payload);

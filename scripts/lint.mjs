@@ -30,6 +30,8 @@ const ALLOWED_CAPITALIZED_WORDS = new Set([
   "WenKai",
   "Songti",
   "PDF",
+  "EPUB",
+  "TXT",
   "MOC",
   "YAML",
   "UI",
@@ -72,7 +74,12 @@ function isUiLabelKey(key) {
     key.startsWith("settings.group") ||
     (key.startsWith("settings.") && key.endsWith(".name")) ||
     key.startsWith("anno.") ||
-    key.startsWith("reader.")
+    key.startsWith("reader.") ||
+    key.startsWith("shelf.") ||
+    key.startsWith("lightbox.") ||
+    key.startsWith("margRef.") ||
+    key.startsWith("editor.") ||
+    key.startsWith("export.")
   );
 }
 
