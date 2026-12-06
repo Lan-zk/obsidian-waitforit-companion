@@ -34,6 +34,19 @@ export async function runBookshelfSuite(openPage) {
           if (viewportLabel === "phone") document.body.classList.add("is-mobile", "is-phone");
           else if (viewportLabel === "tablet") document.body.classList.add("is-mobile", "is-tablet");
 
+          // Hostile Obsidian app.css button baseline (058a6d7 / 0.4.0 real-device specificity guard)
+          const appBaseline = document.createElement("style");
+          appBaseline.textContent = `
+            button:not(.clickable-icon) {
+              height: 32px;
+              padding: 4px 12px;
+              background-color: #ffffff;
+              box-shadow: 0 1px 1px rgba(0, 0, 0, 0.1);
+              white-space: nowrap;
+            }
+          `;
+          document.head.appendChild(appBaseline);
+
           if (injectedThemeCss) {
             const themeStyle = document.createElement("style");
             themeStyle.textContent = injectedThemeCss;
@@ -134,7 +147,13 @@ export async function runBookshelfSuite(openPage) {
           scrim.className = "wf-bs-scrim";
           const inspector = document.createElement("aside");
           inspector.className = "wf-bs-inspector";
-          inspector.textContent = "书籍详情";
+          const editField = document.createElement("div");
+          editField.className = "wf-bs-edit-field";
+          const editInput = document.createElement("input");
+          editInput.type = "text";
+          editInput.value = "Book";
+          editField.appendChild(editInput);
+          inspector.appendChild(editField);
 
           body.appendChild(main);
           body.appendChild(scrim);
@@ -172,6 +191,8 @@ export async function runBookshelfSuite(openPage) {
             openBg,
             openLeft: openRect.left,
             openRight: openRect.right,
+            searchFontSize: parseFloat(getComputedStyle(searchInput).fontSize),
+            editInputFontSize: parseFloat(getComputedStyle(editInput).fontSize),
           };
         },
         { injectedThemeCss: mode === "theme+companion" ? themeCss : null, viewportLabel: label }
@@ -200,6 +221,10 @@ export async function runBookshelfSuite(openPage) {
         assert.ok(
           metrics.openLeft >= -1 && metrics.openRight <= metrics.innerWidth + 1,
           `${tag}: open drawer/sheet must fit within viewport (${metrics.openLeft}..${metrics.openRight})`
+        );
+        assert.ok(
+          metrics.searchFontSize >= 16 && metrics.editInputFontSize >= 16,
+          `${tag}: mobile inputs must be >= 16px to prevent iOS WKWebView auto-zoom (search=${metrics.searchFontSize}, edit=${metrics.editInputFontSize})`
         );
       }
 

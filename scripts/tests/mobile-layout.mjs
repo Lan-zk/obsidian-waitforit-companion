@@ -11,8 +11,9 @@ const VIEWPORTS = [
 export async function runMobileLayoutSuite(openPage) {
   for (const [width, height, label] of VIEWPORTS) {
     const page = await openPage(HARNESS_URL, { width, height, deviceScaleFactor: 1 });
-    const metrics = await page.evaluate(() => {
+    const metrics = await page.evaluate((vpLabel) => {
       document.body.innerHTML = "";
+      document.body.className = "theme-light";
 
       const host = document.createElement("div");
       host.className = "wf-book-reader-pane";
@@ -72,6 +73,18 @@ export async function runMobileLayoutSuite(openPage) {
       const lightbox = document.createElement("div");
       lightbox.className = "wf-lightbox is-open";
       lightbox.innerHTML = "<div class='wf-lightbox-toolbar'></div><div class='wf-lightbox-stage'><div class='wf-lightbox-media'></div></div>";
+      const searchBox = document.createElement("div");
+      searchBox.className = "wf-reader-search";
+      const searchInput = document.createElement("input");
+      searchInput.className = "wf-reader-search-input";
+      searchBox.appendChild(searchInput);
+      const notePop = document.createElement("div");
+      notePop.className = "wf-anno-note-pop";
+      const noteInput = document.createElement("textarea");
+      noteInput.className = "wf-anno-note-input";
+      notePop.appendChild(noteInput);
+      vp.appendChild(searchBox);
+      vp.appendChild(notePop);
       document.body.appendChild(host);
 
       const statusRect = status.getBoundingClientRect();
@@ -90,6 +103,11 @@ export async function runMobileLayoutSuite(openPage) {
       const stageHeightAfterTurn = stage.getBoundingClientRect().height;
       const statusTopAfterTurn = status.getBoundingClientRect().top;
 
+      if (vpLabel === "phone") document.body.classList.add("is-mobile", "is-phone");
+      else if (vpLabel === "tablet") document.body.classList.add("is-mobile", "is-tablet");
+      const searchInputFontSize = parseFloat(getComputedStyle(searchInput).fontSize);
+      const noteInputFontSize = parseFloat(getComputedStyle(noteInput).fontSize);
+
       const out = {
         innerWidth,
         innerHeight,
@@ -106,12 +124,14 @@ export async function runMobileLayoutSuite(openPage) {
         lightboxFits: lightboxRect.left === 0 && lightboxRect.top === 0,
         stageStable: Math.abs(stageHeightAfterTurn - stageHeight) < 0.5,
         statusStable: Math.abs(statusTopAfterTurn - statusTop) < 0.5,
+        searchInputFontSize,
+        noteInputFontSize,
       };
 
       host.remove();
       lightbox.remove();
       return out;
-    });
+    }, label);
 
     const tag = `${label} ${width}×${height}`;
     assert.ok(metrics.statusBottomGap >= -1 && metrics.statusBottomGap <= 1, `${tag}: status bar must sit flush to the viewport bottom (gap ${metrics.statusBottomGap}px)`);
@@ -127,6 +147,12 @@ export async function runMobileLayoutSuite(openPage) {
     assert.equal(metrics.lightboxFits, true, `${tag}: lightbox must pin to the viewport origin`);
     assert.equal(metrics.stageStable, true, `${tag}: page turns must not change stage height`);
     assert.equal(metrics.statusStable, true, `${tag}: page turns must not shift the status bar`);
+    if (label === "phone" || label === "tablet") {
+      assert.ok(
+        metrics.searchInputFontSize >= 16 && metrics.noteInputFontSize >= 16,
+        `${tag}: mobile reader/note inputs must be >= 16px (search=${metrics.searchInputFontSize}, note=${metrics.noteInputFontSize})`
+      );
+    }
 
     await page.close();
   }

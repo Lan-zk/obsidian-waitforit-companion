@@ -216,6 +216,8 @@ export function lintSourceText(filePath, rawSource) {
     { re: /\bdocument\s*\.\s*createElement\s*\(|\.\s*createElement\s*\(/g, message: "createElement() is disallowed; use Obsidian createEl/createDiv/createSpan" },
     { re: /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/g, message: "Unsafe HTML string injection is disallowed; use createEl/createDiv/setText" },
     { re: /\bsetDynamicTooltip\b/g, message: "Deprecated setDynamicTooltip is disallowed; use declarative settings or standard tooltips" },
+    { re: /\bfetch\s*\(|\bXMLHttpRequest\b|\brequestUrl\b|\bWebSocket\b/g, message: "Network calls are disallowed in Waitforit Companion (offline-only plugin)" },
+    { re: /\bconsole\.log\s*\(/g, message: "Stray console.log() is disallowed in src/" },
   ];
 
   for (const { re, message } of forbiddenPatterns) {
@@ -326,6 +328,16 @@ export function lintCssText(rawCss, fileLabel = "styles.css") {
     errors.push(`${fileLabel}:${lineOf(urlMatch.index)}: external url() is disallowed`);
   }
 
+  if (/@layer\b/i.test(css)) {
+    errors.push(`${fileLabel}: @layer is disallowed (loses cascade against unlayered Obsidian app.css)`);
+  }
+  if (/\b100vh\b/i.test(css)) {
+    errors.push(`${fileLabel}: 100vh is disallowed (use 100dvh or 100% for mobile toolbar safety)`);
+  }
+  if (/scrollbar-width\s*:\s*thin\b/i.test(css)) {
+    errors.push(`${fileLabel}: scrollbar-width: thin is disallowed (forces Win32 arrowed scrollbars on Windows)`);
+  }
+
   // Verify every rule selector is scoped via .wf-*, [data-type="waitforit-book-reader"], or :where(...)
   const stack = [];
   let tokenStart = 0;
@@ -337,9 +349,9 @@ export function lintCssText(rawCss, fileLabel = "styles.css") {
       const headerLine = lineOf(tokenStart);
       if (header.startsWith("@")) {
         const isWrapper = /^@(?:media|container|supports|starting-style|layer)\b/i.test(header);
-        stack.push(isWrapper ? "wrapper" : "block");
+        stack.push({ kind: isWrapper ? "wrapper" : "block", header, line: headerLine, bodyStart: i + 1 });
       } else {
-        const inRuleBlock = stack.includes("block");
+        const inRuleBlock = stack.some((item) => item.kind === "block");
         if (!inRuleBlock && header) {
           for (const sel of splitTopLevelSelectors(header)) {
             if (!sel.includes(".wf-") && !sel.includes("waitforit-book-reader") && !sel.startsWith(":where(")) {
@@ -349,14 +361,34 @@ export function lintCssText(rawCss, fileLabel = "styles.css") {
             }
           }
         }
-        stack.push("block");
+        stack.push({ kind: "block", header, line: headerLine, bodyStart: i + 1 });
       }
       tokenStart = i + 1;
     } else if (ch === "}") {
-      stack.pop();
+      const closed = stack.pop();
+      if (closed && closed.kind === "block" && closed.header) {
+        const body = css.slice(closed.bodyStart, i);
+        const normSel = closed.header.replace(/\s+/g, " ");
+        if (normSel.includes(".workspace >") && /position\s*:\s*relative\b/i.test(body)) {
+          for (const req of [".workspace-ribbon", ".workspace-drawer", ".workspace-drawer-backdrop", ".mobile-navbar"]) {
+            if (!normSel.includes(req)) {
+              errors.push(
+                `${fileLabel}:${closed.line}: .workspace > position: relative rule must exclude ${req}`
+              );
+            }
+          }
+        }
+        if (/>\s*\.view-header\b/.test(normSel) && /position\s*:\s*relative\b/i.test(body)) {
+          if (!/\.is-mobile\b/.test(normSel)) {
+            errors.push(
+              `${fileLabel}:${closed.line}: > .view-header { position: relative } must exclude .is-mobile`
+            );
+          }
+        }
+      }
       tokenStart = i + 1;
     } else if (ch === ";") {
-      if (stack.length === 0 || stack[stack.length - 1] === "wrapper") {
+      if (stack.length === 0 || stack[stack.length - 1].kind === "wrapper") {
         tokenStart = i + 1;
       }
     }
@@ -520,6 +552,16 @@ function runSelfTest() {
       file: "src/main.ts",
       code: 'this.addCommand({ id: "x", name: "Open Book Reader", callback: () => {} });',
     },
+    {
+      name: "network fetch() call",
+      file: "src/test.ts",
+      code: 'void fetch("https://example.com");',
+    },
+    {
+      name: "stray console.log()",
+      file: "src/test.ts",
+      code: 'console.log("debug");',
+    },
   ];
 
   for (const tc of badCases) {
@@ -572,6 +614,26 @@ function runSelfTest() {
     {
       name: "CSS unscoped global selector",
       code: `.markdown-preview-view p { color: var(--wf-ink); }`,
+    },
+    {
+      name: "CSS @layer cascade trap",
+      code: `@layer companion { .wf-reader-stage { color: var(--wf-ink); } }`,
+    },
+    {
+      name: "CSS 100vh mobile trap",
+      code: `.wf-reader-stage { height: 100vh; }`,
+    },
+    {
+      name: "CSS scrollbar-width: thin Win32 trap",
+      code: `.wf-reader-toc { scrollbar-width: thin; }`,
+    },
+    {
+      name: "CSS unguarded .workspace > position: relative",
+      code: `body.wf-companion-meadow .workspace > * { position: relative; }`,
+    },
+    {
+      name: "CSS unguarded > .view-header position: relative",
+      code: `.wf-book-reader-pane > .view-header { position: relative; }`,
     },
   ];
 

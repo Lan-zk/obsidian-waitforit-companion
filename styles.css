@@ -3077,7 +3077,9 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
   grid-template-columns: 1fr;
 }
 
-body.is-phone .wf-bs-search-input {
+body.is-mobile .wf-bookshelf-view input.wf-bs-search-input,
+body.is-mobile .wf-bs-edit-field :is(input, textarea, select),
+body.is-mobile .wf-bs-picker-search {
   font-size: 16px;
 }
 
