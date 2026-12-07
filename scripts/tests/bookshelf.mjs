@@ -153,6 +153,11 @@ export async function runBookshelfSuite(openPage) {
           editInput.type = "text";
           editInput.value = "Book";
           editField.appendChild(editInput);
+          const swatchBtn = document.createElement("button");
+          swatchBtn.className = "wf-bs-swatch is-active";
+          swatchBtn.type = "button";
+          swatchBtn.style.setProperty("--wf-bs-swatch", "#546358");
+          editField.appendChild(swatchBtn);
           inspector.appendChild(editField);
 
           body.appendChild(main);
@@ -193,6 +198,9 @@ export async function runBookshelfSuite(openPage) {
             openRight: openRect.right,
             searchFontSize: parseFloat(getComputedStyle(searchInput).fontSize),
             editInputFontSize: parseFloat(getComputedStyle(editInput).fontSize),
+            swatchBg: getComputedStyle(swatchBtn).backgroundColor,
+            swatchWidth: swatchBtn.getBoundingClientRect().width,
+            swatchHeight: swatchBtn.getBoundingClientRect().height,
           };
         },
         { injectedThemeCss: mode === "theme+companion" ? themeCss : null, viewportLabel: label }
@@ -210,6 +218,8 @@ export async function runBookshelfSuite(openPage) {
       );
       assert.equal(metrics.typoContained, true, `${tag}: .wf-bs-typo-cover must stay within hero cover bounds`);
       assert.equal(metrics.searchClickable, true, `${tag}: search input must be hit-testable`);
+      assert.equal(metrics.swatchBg, "rgb(84, 99, 88)", `${tag}: .wf-bs-swatch must not be clobbered to #ffffff by app.css`);
+      assert.ok(metrics.swatchWidth <= 30 && metrics.swatchHeight <= 30, `${tag}: .wf-bs-swatch must stay compact square`);
 
       if (label === "tablet" || label === "phone") {
         assert.equal(metrics.closedVis, "hidden", `${tag}: closed drawer/sheet must stay hidden`);

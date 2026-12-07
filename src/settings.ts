@@ -294,6 +294,32 @@ export class WaitforitSettingTab extends PluginSettingTab {
             },
           },
           {
+            name: t("settings.shelfViewMode.name"),
+            desc: t("settings.shelfViewMode.desc"),
+            control: {
+              type: "dropdown",
+              key: "shelfViewMode",
+              options: {
+                hybrid: t("shelf.viewDefault"),
+                front: t("shelf.viewCover"),
+                spine: t("shelf.viewSpine"),
+              },
+            },
+          },
+          {
+            name: t("settings.shelfMaterial.name"),
+            desc: t("settings.shelfMaterial.desc"),
+            control: {
+              type: "dropdown",
+              key: "shelfMaterial",
+              options: {
+                hinoki: t("shelf.matLightWood"),
+                walnut: t("shelf.matDarkWood"),
+                paper: t("shelf.matPaper"),
+              },
+            },
+          },
+          {
             name: t("settings.showRemainingReadingTime.name"),
             desc: t("settings.showRemainingReadingTime.desc"),
             control: { type: "toggle", key: "showRemainingReadingTime" },
@@ -371,7 +397,9 @@ export class WaitforitSettingTab extends PluginSettingTab {
       key === "bookPageStyle" ||
       key === "latinFontPreset" ||
       key === "cjkFontPreset" ||
-      key === "marginaliaFontPreset"
+      key === "marginaliaFontPreset" ||
+      key === "shelfViewMode" ||
+      key === "shelfMaterial"
       ? String(value)
       : value;
   }
@@ -410,6 +438,9 @@ export class WaitforitSettingTab extends PluginSettingTab {
       this.plugin.syncReadingAnnotations();
     }
     if (key.startsWith("book") || key === "showRemainingReadingTime") this.plugin.syncBookReader();
+    if (key === "shelfViewMode" || key === "shelfMaterial" || key === "readingFolder") {
+      this.plugin.refreshBookshelfViews();
+    }
     if (
       key === "enableMeadow" ||
       key === "enableSidenotes" ||

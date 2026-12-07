@@ -870,6 +870,37 @@ export default class WaitforitCompanionPlugin extends Plugin {
     return cat;
   }
 
+  async renameShelfCategory(id: string, name: string): Promise<boolean> {
+    const clean = name.trim();
+    if (!clean) return false;
+    let changed = false;
+    this.shelves = this.shelves.map((cat) => {
+      if (cat.id !== id) return cat;
+      if (cat.name !== clean) changed = true;
+      return { ...cat, name: clean };
+    });
+    if (!changed) return false;
+    await this.saveSettings();
+    this.refreshBookshelfViews();
+    return true;
+  }
+
+  async deleteShelfCategory(id: string): Promise<boolean> {
+    const nextShelves = this.shelves.filter((cat) => cat.id !== id);
+    if (nextShelves.length === this.shelves.length) return false;
+    this.shelves = nextShelves;
+    for (const [bookId, rec] of Object.entries(this.bookRecords)) {
+      if (rec.shelf?.shelfId === id) {
+        const nextShelf = { ...rec.shelf };
+        delete nextShelf.shelfId;
+        this.bookRecords[bookId] = { ...rec, shelf: nextShelf };
+      }
+    }
+    await this.saveSettings();
+    this.refreshBookshelfViews();
+    return true;
+  }
+
   async addBookToShelf(bookId: string, title: string, shelfId = ""): Promise<void> {
     this.bookRecords = upsertBookShelfMeta(
       this.bookRecords,

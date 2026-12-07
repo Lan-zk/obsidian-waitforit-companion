@@ -244,3 +244,146 @@ export class NewShelfModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+export class ManageShelvesModal extends Modal {
+  private listEl: HTMLDivElement | null = null;
+
+  constructor(
+    app: App,
+    private readonly plugin: WaitforitCompanionPlugin,
+    private readonly onChange?: (createdId?: string) => void
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl, modalEl } = this;
+    modalEl.classList.add("wf-bs-manage-shelves-modal");
+    contentEl.empty();
+
+    contentEl.createEl("h2", { cls: "wf-bs-picker-title", text: t("shelf.manageCategoriesTitle") });
+
+    const createRow = contentEl.createDiv({ cls: "wf-bs-cat-create-row" });
+    const createInput = createRow.createEl("input", {
+      cls: "wf-bs-modal-input",
+      attr: {
+        type: "text",
+        placeholder: t("shelf.newCategoryPlaceholder"),
+        "aria-label": t("shelf.newCategoryPlaceholder"),
+      },
+    });
+    const createBtn = createRow.createEl("button", {
+      cls: "wf-bs-btn-primary",
+      text: t("shelf.newCategoryConfirm"),
+      attr: { type: "button" },
+    });
+
+    const submitCreate = () => {
+      const val = createInput.value.trim();
+      if (!val) return;
+      createInput.value = "";
+      void this.plugin.addShelfCategory(val).then((created) => {
+        this.renderList();
+        this.onChange?.(created.id);
+      });
+    };
+
+    createBtn.addEventListener("click", submitCreate);
+    createInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        evt.preventDefault();
+        submitCreate();
+      }
+    });
+
+    this.listEl = contentEl.createDiv({ cls: "wf-bs-cat-manage-list" });
+    this.renderList();
+
+    const actions = contentEl.createDiv({ cls: "wf-bs-modal-actions" });
+    const doneBtn = actions.createEl("button", {
+      cls: "wf-bs-btn-ghost",
+      text: t("reader.tocClose"),
+      attr: { type: "button" },
+    });
+    doneBtn.addEventListener("click", () => this.close());
+
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => createInput.focus(), 20);
+  }
+
+  private renderList(): void {
+    if (!this.listEl) return;
+    this.listEl.empty();
+
+    const shelves = this.plugin.getShelves();
+    if (shelves.length === 0) {
+      this.listEl.createDiv({ cls: "wf-bs-picker-empty", text: t("shelf.noCategoriesYet") });
+      return;
+    }
+
+    const counts = new Map<string, number>();
+    for (const rec of this.plugin.getRecentBooks()) {
+      const sid = rec.shelf?.shelfId;
+      if (sid) counts.set(sid, (counts.get(sid) ?? 0) + 1);
+    }
+
+    for (const shelf of shelves) {
+      const row = this.listEl.createDiv({ cls: "wf-bs-cat-manage-row" });
+      const nameInput = row.createEl("input", {
+        cls: "wf-bs-cat-name-input",
+        attr: {
+          type: "text",
+          value: shelf.name,
+          "aria-label": shelf.name,
+        },
+      });
+      row.createSpan({
+        cls: "wf-bs-cat-count",
+        text: t("shelf.categoryBookCount", { n: counts.get(shelf.id) ?? 0 }),
+      });
+
+      const commitRename = () => {
+        const nextName = nameInput.value.trim();
+        if (!nextName || nextName === shelf.name) {
+          nameInput.value = shelf.name;
+          return;
+        }
+        void this.plugin.renameShelfCategory(shelf.id, nextName).then((ok) => {
+          if (ok) this.onChange?.();
+        });
+      };
+
+      const renameBtn = row.createEl("button", {
+        cls: "wf-bs-btn-ghost",
+        text: t("shelf.categoryRename"),
+        attr: { type: "button" },
+      });
+      renameBtn.addEventListener("click", commitRename);
+      nameInput.addEventListener("keydown", (evt) => {
+        if (evt.key === "Enter") {
+          evt.preventDefault();
+          commitRename();
+        }
+      });
+
+      const delBtn = row.createEl("button", {
+        cls: "wf-bs-btn-ghost wf-bs-danger",
+        text: t("shelf.categoryDelete"),
+        attr: { type: "button" },
+      });
+      delBtn.addEventListener("click", () => {
+        void this.plugin.deleteShelfCategory(shelf.id).then((ok) => {
+          if (ok) {
+            this.renderList();
+            this.onChange?.();
+          }
+        });
+      });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    this.listEl = null;
+  }
+}
