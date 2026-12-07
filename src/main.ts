@@ -942,7 +942,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   }
 
   /** Opens any persisted book id in the reader or native file viewer; returns false when missing. */
-  async openBookById(bookId: string, opts?: { silent?: boolean }): Promise<boolean> {
+  async openBookById(bookId: string, opts?: { silent?: boolean; chapterIndex?: number }): Promise<boolean> {
     const parsed = parseBookId(bookId);
     if (!parsed) return false;
     const target = this.app.vault.getAbstractFileByPath(parsed.path);
@@ -972,7 +972,13 @@ export default class WaitforitCompanionPlugin extends Plugin {
     }
     const currentLeaf = this.app.workspace.getLeaf(false);
     const leaf = currentLeaf.getViewState().pinned ? this.app.workspace.getLeaf("tab") : currentLeaf;
-    await leaf.setViewState({ type: BOOK_READER_VIEW_TYPE, state: { bookId: source.id } });
+    await leaf.setViewState({
+      type: BOOK_READER_VIEW_TYPE,
+      state: {
+        bookId: source.id,
+        ...(typeof opts?.chapterIndex === "number" ? { chapterIndex: opts.chapterIndex } : {}),
+      },
+    });
     return true;
   }
 

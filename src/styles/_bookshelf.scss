@@ -96,13 +96,16 @@
 
 .wf-bs-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 1.38rem;
   font-weight: 500;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.005em;
 }
 
 .wf-bs-stats {
-  font-size: 0.74rem;
+  font-family: var(--wf-font-mono, var(--font-monospace));
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   margin-top: 2px;
 }
@@ -111,7 +114,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 10px 12px;
 }
 
 .wf-bs-search-wrap {
@@ -121,6 +124,11 @@
   border-bottom: 1px solid var(--wf-bs-hairline);
   padding: 2px;
   width: 200px;
+  transition: border-color 140ms var(--wf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.wf-bs-search-wrap:focus-within {
+  border-bottom-color: var(--wf-ink, var(--text-normal));
 }
 
 .wf-bs-search-icon {
@@ -149,6 +157,27 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.wf-bs-seg-group {
+  border: 1px solid var(--wf-bs-hairline);
+  padding: 1px;
+  gap: 0;
+}
+
+.wf-bs-ctrl-sep {
+  width: 1px;
+  height: 16px;
+  background-color: var(--wf-bs-hairline);
+}
+
+.wf-bs-root :is(button, select, input, textarea):focus-visible {
+  outline: 1.5px solid var(--wf-ink, var(--text-normal));
+  outline-offset: 2px;
+}
+
+.wf-bs-root .wf-bs-search-input:focus-visible {
+  outline: none;
 }
 
 .wf-bs-ed-tab {
@@ -264,6 +293,15 @@
   padding-bottom: 4px;
 }
 
+.wf-bs-phone-tools {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--wf-bs-hairline);
+}
+
 .wf-bs-phone-chip {
   appearance: none;
   border: 0;
@@ -301,8 +339,10 @@
 }
 
 .wf-bs-kicker {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.68rem;
   letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -364,12 +404,15 @@
 
 .wf-bs-hero-title {
   margin: 0 0 3px;
-  font-size: 1.12rem;
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 1.16rem;
   font-weight: 500;
   line-height: 1.3;
+  text-wrap: balance;
 }
 
 .wf-bs-route {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.68rem;
   color: var(--text-muted);
   margin-bottom: 5px;
@@ -389,7 +432,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   margin-bottom: 10px;
 }
@@ -524,12 +569,15 @@
 }
 
 .wf-bs-tier-title {
-  font-size: 0.96rem;
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 0.98rem;
   font-weight: 500;
 }
 
 .wf-bs-tier-count {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-faint, var(--text-muted));
 }
 
@@ -643,6 +691,7 @@
 }
 
 .wf-bs-spine-kind {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.54rem;
   letter-spacing: 0.04em;
   opacity: 0.85;
@@ -651,6 +700,7 @@
 .wf-bs-spine-title {
   writing-mode: vertical-rl;
   text-orientation: mixed;
+  font-family: var(--wf-font-prose, Georgia, serif);
   font-size: 0.78rem;
   letter-spacing: 0.06em;
   max-height: calc(var(--wf-bs-bh, 192px) - 56px);
@@ -660,7 +710,9 @@
 }
 
 .wf-bs-spine-pct {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.54rem;
+  font-variant-numeric: tabular-nums;
   opacity: 0.82;
 }
 
@@ -839,10 +891,12 @@
 }
 
 .wf-bs-typo-title {
+  font-family: var(--wf-font-prose, Georgia, serif);
   font-size: 0.86rem;
   line-height: 1.32;
   font-weight: 500;
   color: var(--text-normal);
+  text-wrap: balance;
   white-space: normal;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -895,6 +949,7 @@
 }
 
 .wf-bs-insp-time {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.66rem;
   color: var(--text-faint, var(--text-muted));
 }
@@ -931,9 +986,11 @@
 
 .wf-bs-insp-title {
   margin: 0 0 3px;
-  font-size: 1.06rem;
+  font-family: var(--wf-font-prose, Georgia, serif);
+  font-size: 1.08rem;
   font-weight: 500;
   line-height: 1.3;
+  text-wrap: balance;
 }
 
 .wf-bs-insp-author {
@@ -963,11 +1020,13 @@
 }
 
 .wf-bs-provenance {
-  font-size: 0.66rem;
-  color: var(--text-faint, var(--text-muted));
-  padding: 6px 9px;
-  background-color: var(--wf-paper, #faf9f6);
-  border-left: 2px solid var(--wf-bs-hairline-strong);
+  font-family: var(--wf-font-marginalia, var(--wf-font-prose, Georgia, serif));
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--text-muted);
+  padding: 2px 0 2px 9px;
+  background-color: transparent;
+  border-left: 1.5px solid var(--wf-bs-hairline-strong);
 }
 
 .wf-bs-meta-kv {
@@ -978,6 +1037,17 @@
   padding: 8px 0;
   border-top: 1px solid var(--wf-bs-hairline);
   border-bottom: 1px solid var(--wf-bs-hairline);
+}
+
+.wf-bs-kv-cell.is-wide {
+  grid-column: 1 / -1;
+}
+
+.wf-bs-kv-cell.is-wide span {
+  font-family: var(--wf-font-mono, var(--font-monospace));
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
 }
 
 .wf-bs-kv-cell b {
@@ -1030,6 +1100,7 @@
 }
 
 .wf-bs-toc-sub {
+  font-family: var(--wf-font-mono, var(--font-monospace));
   font-size: 0.66rem;
   color: var(--text-faint, var(--text-muted));
   flex-shrink: 0;
@@ -1333,15 +1404,20 @@
   gap: 14px;
 }
 
-.wf-bs-root.is-phone .wf-bs-phone-tabs {
+.wf-bs-root.is-phone .wf-bs-search-wrap {
+  width: 100%;
+  flex: 1 0 100%;
+}
+
+.wf-bs-root.is-phone .wf-bs-phone-tabs,
+.wf-bs-root.is-phone .wf-bs-phone-tools {
   display: flex;
 }
 
-.wf-bs-root.is-phone :is(.wf-bs-shelf-bar, .wf-bs-companions, .wf-bs-hero-blurb, .wf-bs-mat-strip) {
+.wf-bs-root.is-phone :is(.wf-bs-shelf-bar, .wf-bs-companions, .wf-bs-hero-blurb, .wf-bs-mat-strip, .wf-bs-ctrl-sep) {
   display: none;
 }
 
-.wf-bs-root.is-phone .wf-bookshelf-view button.wf-bs-hero-cover,
 .wf-bs-root.is-phone button.wf-bs-hero-cover {
   width: 68px;
   height: 102px;
@@ -1349,8 +1425,8 @@
 
 .wf-bs-root.is-phone .wf-bs-tier-items.is-front-mode {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 14px;
   padding: 12px 14px;
   min-height: 0;
   overflow-x: visible;

@@ -1,5 +1,5 @@
 import { ItemView, Notice, Platform, TFile, TFolder, setIcon, type WorkspaceLeaf } from "obsidian";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import type { ShelfMaterial, ShelfViewMode } from "../settings";
 import type { BookFormat } from "../storage";
@@ -16,13 +16,13 @@ export const BOOKSHELF_VIEW_TYPE = "waitforit-bookshelf";
 
 type InspectorTab = "info" | "toc" | "edit";
 
-const SWATCH_COLORS = [
-  "#546358",
-  "#52606e",
-  "#87735b",
-  "#7d564f",
-  "#665c6c",
-] as const;
+const SWATCH_OPTIONS: ReadonlyArray<{ hex: string; labelKey: MessageKey }> = [
+  { hex: "#546358", labelKey: "shelf.swatchPine" },
+  { hex: "#52606e", labelKey: "shelf.swatchSlate" },
+  { hex: "#87735b", labelKey: "shelf.swatchOchre" },
+  { hex: "#7d564f", labelKey: "shelf.swatchClay" },
+  { hex: "#665c6c", labelKey: "shelf.swatchPlum" },
+];
 
 function formatRelativeTime(ts: number): string {
   if (!ts) return t("shelf.unread");
@@ -84,6 +84,8 @@ export class BookshelfView extends ItemView {
   private scrimEl: HTMLDivElement | null = null;
   private statsEl: HTMLDivElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private viewModeButtons = new Map<ShelfViewMode, HTMLButtonElement>();
+  private materialButtons = new Map<ShelfMaterial, HTMLButtonElement>();
   private isTabletWidth = false;
   private isPhoneWidth = false;
   private readonly detailsCache = new Map<string, ResolvedBookDetails>();
@@ -116,6 +118,13 @@ export class BookshelfView extends ItemView {
     this.loadEntries();
     this.renderShell();
     this.renderBody();
+    this.registerDomEvent(this.contentEl, "keydown", (evt: KeyboardEvent) => {
+      if (evt.key === "Escape" && this.drawerOpen) {
+        evt.stopPropagation();
+        this.drawerOpen = false;
+        this.syncDrawerState();
+      }
+    });
   }
 
   async onClose(): Promise<void> {
@@ -219,7 +228,8 @@ export class BookshelfView extends ItemView {
       this.renderBody();
     });
 
-    const viewSwitch = controls.createDiv({ cls: "wf-bs-tab-strip" });
+    const viewSwitch = controls.createDiv({ cls: "wf-bs-tab-strip wf-bs-seg-group" });
+    this.viewModeButtons.clear();
     const modes: Array<{ id: ShelfViewMode; label: string }> = [
       { id: "hybrid", label: t("shelf.viewDefault") },
       { id: "front", label: t("shelf.viewCover") },
@@ -230,28 +240,34 @@ export class BookshelfView extends ItemView {
       const btn = viewSwitch.createEl("button", {
         cls: effView === m.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
         text: m.label,
-        attr: { type: "button" },
+        attr: { type: "button", "aria-pressed": effView === m.id ? "true" : "false" },
       });
       btn.addEventListener("click", () => {
         void this.setViewMode(m.id);
       });
+      this.viewModeButtons.set(m.id, btn);
     }
 
-    const matSwitch = controls.createDiv({ cls: "wf-bs-tab-strip wf-bs-mat-strip" });
+    controls.createDiv({ cls: "wf-bs-ctrl-sep" });
+
+    const matSwitch = controls.createDiv({ cls: "wf-bs-tab-strip wf-bs-seg-group wf-bs-mat-strip" });
+    this.materialButtons.clear();
     const mats: Array<{ id: ShelfMaterial; label: string }> = [
       { id: "hinoki", label: t("shelf.matLightWood") },
       { id: "walnut", label: t("shelf.matDarkWood") },
       { id: "paper", label: t("shelf.matPaper") },
     ];
     for (const mat of mats) {
+      const active = this.plugin.settings.shelfMaterial === mat.id;
       const btn = matSwitch.createEl("button", {
-        cls: this.plugin.settings.shelfMaterial === mat.id ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
+        cls: active ? "wf-bs-ed-tab is-active" : "wf-bs-ed-tab",
         text: mat.label,
-        attr: { type: "button" },
+        attr: { type: "button", "aria-pressed": active ? "true" : "false" },
       });
       btn.addEventListener("click", () => {
         void this.setMaterial(mat.id);
       });
+      this.materialButtons.set(mat.id, btn);
     }
 
     const addBtn = controls.createEl("button", {
@@ -274,20 +290,39 @@ export class BookshelfView extends ItemView {
   private async setViewMode(mode: ShelfViewMode): Promise<void> {
     this.plugin.settings.shelfViewMode = mode;
     await this.plugin.saveSettings();
-    this.renderShell();
+    const effView = this.getEffectiveViewMode();
+    for (const [id, btn] of this.viewModeButtons.entries()) {
+      const active = id === effView;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
     this.renderBody();
   }
 
   private async setMaterial(material: ShelfMaterial): Promise<void> {
     this.plugin.settings.shelfMaterial = material;
     await this.plugin.saveSettings();
-    this.renderShell();
-    this.renderBody();
+    if (this.rootEl) this.rootEl.dataset.material = material;
+    for (const [id, btn] of this.materialButtons.entries()) {
+      const active = id === material;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
   }
 
   private syncDrawerState(): void {
     this.inspectorEl?.classList.toggle("is-open", this.drawerOpen);
     this.scrimEl?.classList.toggle("is-open", this.drawerOpen);
+    const narrow = Platform.isPhone || Platform.isTablet || this.isPhoneWidth || this.isTabletWidth;
+    if (this.inspectorEl) {
+      if (narrow && this.drawerOpen) {
+        this.inspectorEl.setAttribute("role", "dialog");
+        this.inspectorEl.setAttribute("aria-modal", "true");
+      } else {
+        this.inspectorEl.removeAttribute("role");
+        this.inspectorEl.removeAttribute("aria-modal");
+      }
+    }
   }
 
   private renderBody(): void {
@@ -338,11 +373,58 @@ export class BookshelfView extends ItemView {
       });
     }
 
+    const addFormatSelect = (parentEl: HTMLElement) => {
+      const fmtSelect = parentEl.createEl("select", {
+        cls: "wf-bs-quiet-select",
+        attr: { "aria-label": t("shelf.allFormats") },
+      });
+      const fmtOptions: Array<{ value: BookFormat | "all"; label: string }> = [
+        { value: "all", label: t("shelf.allFormats") },
+        { value: "md", label: "Markdown" },
+        { value: "folder", label: t("shelf.badgeFolder") },
+        { value: "moc", label: t("shelf.badgeMoc") },
+        { value: "pdf", label: "PDF" },
+        { value: "epub", label: "EPUB" },
+        { value: "txt", label: "TXT" },
+      ];
+      for (const opt of fmtOptions) {
+        const el = fmtSelect.createEl("option", { value: opt.value, text: opt.label });
+        if (this.formatFilter === opt.value) el.selected = true;
+      }
+      fmtSelect.addEventListener("change", () => {
+        this.formatFilter = fmtSelect.value as BookFormat | "all";
+        this.renderBody();
+      });
+    };
+
+    const addNewCategoryBtn = (parentEl: HTMLElement) => {
+      const newCatBtn = parentEl.createEl("button", {
+        cls: "wf-bs-link-btn",
+        text: `+ ${t("shelf.newCategory")}`,
+        attr: { type: "button" },
+      });
+      newCatBtn.addEventListener("click", () => {
+        new NewShelfModal(this.app, (name) => {
+          void this.plugin.addShelfCategory(name).then(() => {
+            this.renderBody();
+          });
+        }).open();
+      });
+    };
+
+    const phoneTools = this.mainEl.createDiv({ cls: "wf-bs-phone-tools" });
+    addFormatSelect(phoneTools);
+    addNewCategoryBtn(phoneTools);
+
     // Recent reading section
     if (effView === "spine") {
       const strip = this.mainEl.createDiv({ cls: "wf-bs-resume-strip" });
       strip.createSpan({
-        text: `${t("shelf.lastReadLabel")}：${hero.title}（${hero.progressPct}%）`,
+        text: t("shelf.resumeSummary", {
+          label: t("shelf.lastReadLabel"),
+          title: hero.title,
+          pct: hero.progressPct,
+        }),
       });
       const goBtn = strip.createEl("button", {
         cls: "wf-bs-btn-primary",
@@ -353,7 +435,7 @@ export class BookshelfView extends ItemView {
         void this.openEntry(hero);
       });
     } else {
-      this.renderRecentSection(this.mainEl, hero, companions);
+      this.renderRecentSection(this.mainEl, hero, companions, deskBooks.length > 0);
     }
 
     // Category filter bar
@@ -381,40 +463,8 @@ export class BookshelfView extends ItemView {
     }
 
     const barRight = shelfBar.createDiv({ cls: "wf-bs-shelf-bar-right" });
-    const fmtSelect = barRight.createEl("select", {
-      cls: "wf-bs-quiet-select",
-      attr: { "aria-label": t("shelf.allFormats") },
-    });
-    const fmtOptions: Array<{ value: BookFormat | "all"; label: string }> = [
-      { value: "all", label: t("shelf.allFormats") },
-      { value: "md", label: "Markdown" },
-      { value: "folder", label: t("shelf.badgeFolder") },
-      { value: "moc", label: t("shelf.badgeMoc") },
-      { value: "pdf", label: "PDF" },
-      { value: "epub", label: "EPUB" },
-      { value: "txt", label: "TXT" },
-    ];
-    for (const opt of fmtOptions) {
-      const el = fmtSelect.createEl("option", { value: opt.value, text: opt.label });
-      if (this.formatFilter === opt.value) el.selected = true;
-    }
-    fmtSelect.addEventListener("change", () => {
-      this.formatFilter = fmtSelect.value as BookFormat | "all";
-      this.renderBody();
-    });
-
-    const newCatBtn = barRight.createEl("button", {
-      cls: "wf-bs-link-btn",
-      text: `+ ${t("shelf.newCategory")}`,
-      attr: { type: "button" },
-    });
-    newCatBtn.addEventListener("click", () => {
-      new NewShelfModal(this.app, (name) => {
-        void this.plugin.addShelfCategory(name).then(() => {
-          this.renderBody();
-        });
-      }).open();
-    });
+    addFormatSelect(barRight);
+    addNewCategoryBtn(barRight);
 
     // Bookcase tiers
     const filtered = filterShelfEntries(this.entries, this.query, this.formatFilter);
@@ -467,11 +517,15 @@ export class BookshelfView extends ItemView {
   private renderRecentSection(
     parent: HTMLElement,
     hero: ShelfEntry,
-    companions: readonly ShelfEntry[]
+    companions: readonly ShelfEntry[],
+    hasRecentDesk: boolean
   ): void {
     const desk = parent.createDiv({ cls: "wf-bs-desk" });
     const deskHead = desk.createDiv({ cls: "wf-bs-desk-head" });
-    deskHead.createSpan({ cls: "wf-bs-kicker", text: t("shelf.recentReading") });
+    deskHead.createSpan({
+      cls: "wf-bs-kicker",
+      text: hasRecentDesk ? t("shelf.recentReading") : t("shelf.featuredPick"),
+    });
     deskHead.createSpan({ cls: "wf-bs-desk-tip", text: t("shelf.clickCoverTip") });
 
     const grid = desk.createDiv({ cls: "wf-bs-desk-grid" });
@@ -562,9 +616,10 @@ export class BookshelfView extends ItemView {
 
       const cap = btn.createDiv({ cls: "wf-bs-front-cap" });
       cap.createSpan({ cls: "wf-bs-front-cap-title", text: entry.title });
+      const hasCoverImg = Boolean(this.detailsCache.get(entry.bookId)?.coverUrl);
       cap.createSpan({
         cls: "wf-bs-front-cap-meta",
-        text: `${formatBadgeLabel(entry)} · ${entry.progressPct}%`,
+        text: hasCoverImg ? `${formatBadgeLabel(entry)} · ${entry.progressPct}%` : `${entry.progressPct}%`,
       });
 
       btn.addEventListener("click", () => {
@@ -661,7 +716,7 @@ export class BookshelfView extends ItemView {
     }
     const closeBtn = headRight.createEl("button", {
       cls: "wf-bs-link-btn wf-bs-insp-close",
-      text: "✕",
+      text: "×",
       attr: { type: "button", "aria-label": t("reader.tocClose") },
     });
     closeBtn.addEventListener("click", () => {
@@ -737,15 +792,15 @@ export class BookshelfView extends ItemView {
       const kv = this.inspectorEl.createDiv({ cls: "wf-bs-meta-kv" });
       const shelfName =
         this.plugin.getShelves().find((s) => s.id === entry.shelfId)?.name ?? t("shelf.unclassified");
-      const addKv = (label: string, val: string) => {
-        const cell = kv.createDiv({ cls: "wf-bs-kv-cell" });
+      const addKv = (label: string, val: string, wide = false) => {
+        const cell = kv.createDiv({ cls: wide ? "wf-bs-kv-cell is-wide" : "wf-bs-kv-cell" });
         cell.createEl("b", { text: label });
         cell.createSpan({ text: val });
       };
       addKv(t("shelf.categoryLabel"), shelfName);
       addKv(t("shelf.progressLabel"), `${entry.progressPct}%`);
       addKv(t("shelf.marksLabel"), `${entry.annotationCount} · ${entry.bookmarkCount}`);
-      addKv(t("shelf.pathLabel"), entry.path);
+      addKv(t("shelf.pathLabel"), entry.path, true);
 
       const actions = this.inspectorEl.createDiv({ cls: "wf-bs-insp-actions" });
       const openBtn = actions.createEl("button", {
@@ -804,8 +859,8 @@ export class BookshelfView extends ItemView {
 
     // Edit tab
     const catField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
-    catField.createEl("label", { text: t("shelf.categoryLabel") });
-    const catSelect = catField.createEl("select");
+    catField.createEl("label", { text: t("shelf.categoryLabel"), attr: { for: "wf-bs-edit-cat" } });
+    const catSelect = catField.createEl("select", { attr: { id: "wf-bs-edit-cat" } });
     catSelect.createEl("option", { value: "", text: t("shelf.unclassified") });
     for (const s of this.plugin.getShelves()) {
       const opt = catSelect.createEl("option", { value: s.id, text: s.name });
@@ -813,24 +868,31 @@ export class BookshelfView extends ItemView {
     }
 
     const titleField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
-    titleField.createEl("label", { text: t("shelf.fieldTitle") });
-    const titleInput = titleField.createEl("input", { attr: { type: "text", value: entry.title } });
+    titleField.createEl("label", { text: t("shelf.fieldTitle"), attr: { for: "wf-bs-edit-title" } });
+    const titleInput = titleField.createEl("input", {
+      attr: { id: "wf-bs-edit-title", type: "text", value: entry.title },
+    });
 
     const authorField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
-    authorField.createEl("label", { text: t("shelf.fieldAuthor") });
+    authorField.createEl("label", { text: t("shelf.fieldAuthor"), attr: { for: "wf-bs-edit-author" } });
     const authorInput = authorField.createEl("input", {
-      attr: { type: "text", value: cached?.author || entry.author },
+      attr: { id: "wf-bs-edit-author", type: "text", value: cached?.author || entry.author },
     });
 
     const coverField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
-    coverField.createEl("label", { text: t("shelf.fieldCover") });
+    coverField.createEl("label", { text: t("shelf.fieldCover"), attr: { for: "wf-bs-edit-cover" } });
     const coverInput = coverField.createEl("input", {
-      attr: { type: "text", value: entry.coverPath, placeholder: "Attachments/cover.jpg" },
+      attr: {
+        id: "wf-bs-edit-cover",
+        type: "text",
+        value: entry.coverPath,
+        placeholder: "Attachments/cover.jpg",
+      },
     });
 
     const blurbField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
-    blurbField.createEl("label", { text: t("shelf.fieldBlurb") });
-    const blurbInput = blurbField.createEl("textarea");
+    blurbField.createEl("label", { text: t("shelf.fieldBlurb"), attr: { for: "wf-bs-edit-blurb" } });
+    const blurbInput = blurbField.createEl("textarea", { attr: { id: "wf-bs-edit-blurb" } });
     blurbInput.value = cached?.blurb || entry.blurb || "";
 
     const swatchField = this.inspectorEl.createDiv({ cls: "wf-bs-edit-field" });
@@ -838,14 +900,15 @@ export class BookshelfView extends ItemView {
     const swatchRow = swatchField.createDiv({ cls: "wf-bs-swatch-row" });
     let pickedColor = entry.spineColor;
     const swatchButtons: HTMLButtonElement[] = [];
-    for (const hex of SWATCH_COLORS) {
+    for (const swOpt of SWATCH_OPTIONS) {
+      const label = t(swOpt.labelKey);
       const sw = swatchRow.createEl("button", {
-        cls: hex === pickedColor ? "wf-bs-swatch is-active" : "wf-bs-swatch",
-        attr: { type: "button", "aria-label": hex },
+        cls: swOpt.hex === pickedColor ? "wf-bs-swatch is-active" : "wf-bs-swatch",
+        attr: { type: "button", "aria-label": label, title: label },
       });
-      sw.setCssProps({ "--wf-bs-swatch": hex });
+      sw.setCssProps({ "--wf-bs-swatch": swOpt.hex });
       sw.addEventListener("click", () => {
-        pickedColor = hex;
+        pickedColor = swOpt.hex;
         for (const b of swatchButtons) b.classList.remove("is-active");
         sw.classList.add("is-active");
       });
@@ -923,13 +986,9 @@ export class BookshelfView extends ItemView {
   }
 
   private async openEntry(entry: ShelfEntry, chapterIndex?: number): Promise<void> {
-    if (entry.canOpenInReader) {
-      if (typeof chapterIndex === "number" && (entry.format === "folder" || entry.format === "moc")) {
-        await this.plugin.updateBookShelfMeta(entry.bookId, {});
-      }
-      await this.plugin.openBookById(entry.bookId);
-      return;
-    }
-    await this.plugin.openBookById(entry.bookId);
+    await this.plugin.openBookById(
+      entry.bookId,
+      entry.canOpenInReader && typeof chapterIndex === "number" ? { chapterIndex } : undefined
+    );
   }
 }
