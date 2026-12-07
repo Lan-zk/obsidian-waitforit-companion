@@ -1270,7 +1270,6 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     attr: attr(t("reader.openToc")),
   });
   setIcon(tocBtn.createSpan({ cls: "wf-reader-layout-icon" }), "list");
-  tocBtn.createSpan({ cls: "wf-reader-layout-text", text: t("action.toc") });
 
   const layoutToggleBtn = rightGroup.createEl("button", {
     cls: "wf-reader-layout-btn clickable-icon",

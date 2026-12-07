@@ -99,11 +99,51 @@ body.is-mobile .wf-md-toc-host.is-modal-open button.wf-md-toc-pin {
   display: none;
 }
 
+body.is-mobile .wf-reader-scrubber {
+  top: -10px;
+  height: 22px;
+}
+
+body.is-mobile .wf-reader-scrubber-fill {
+  top: 9px;
+}
+
+body.is-mobile .wf-reader-scrubber:is(:hover, .is-scrubbing) .wf-reader-scrubber-fill {
+  top: 8px;
+}
+
+body.is-mobile button.wf-lightbox-btn {
+  min-width: 36px;
+  height: 36px;
+}
+
 body.is-mobile .wf-anno-float.is-mobile-sheet {
   bottom: calc(var(--wf-book-status-height, 36px) + var(--wf-mobile-nav-clearance, 88px) + 8px);
-  padding: 0.28rem 0.4rem;
-  gap: 0.2rem;
-  overflow-x: auto;
+  padding: 0.3rem 0.45rem;
+  gap: 0.22rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100% - 24px);
+}
+
+body.is-mobile button.wf-anno-filter-chip {
+  min-height: 30px;
+  padding: 0 0.6rem;
+}
+
+body.is-mobile button.wf-anno-filter-swatch {
+  width: 28px;
+  height: 30px;
+  min-width: 28px;
+}
+
+body.is-mobile .wf-lp-fn-editor-pop {
+  inset: auto 12px calc(var(--wf-mobile-nav-clearance, 88px) + 8px + var(--wf-kb-offset, 0px)) 12px;
+  width: auto;
+}
+
+body.is-mobile .wf-lp-fn-editor-input {
+  font-size: 16px;
 }
 
 :where(body.is-mobile.is-floating-nav) .markdown-reading-view {

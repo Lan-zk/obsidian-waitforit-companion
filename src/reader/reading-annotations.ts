@@ -206,6 +206,13 @@ export class AnnotationSession {
     this.topBar.setExpanded(!this.topBar.isExpanded(), true);
   }
 
+  setToolbarExpanded(expanded: boolean): void {
+    if (!this.isEnabled()) return;
+    if (this.topBar.isExpanded() !== expanded) {
+      this.topBar.setExpanded(expanded, true);
+    }
+  }
+
   setToolMode(mode: ReaderToolMode): void {
     this.topBar.setMode(mode, true);
   }

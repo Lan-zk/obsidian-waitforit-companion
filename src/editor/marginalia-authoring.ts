@@ -164,7 +164,8 @@ class SidenotePromptModal extends Modal {
       this.onSubmit(textarea.value);
     });
 
-    window.setTimeout(() => textarea.focus(), 15);
+    const win = textarea.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => textarea.focus(), 15);
   }
 
   onClose(): void {
@@ -340,5 +341,6 @@ export function openInlineFootnoteQuickEdit(params: {
     doc.removeEventListener("pointerdown", onOutside, true);
     view.scrollDOM.removeEventListener("scroll", onScroll);
   };
-  window.setTimeout(() => textarea.focus(), 10);
+  const win = textarea.ownerDocument.defaultView ?? window;
+  win.setTimeout(() => textarea.focus(), 10);
 }

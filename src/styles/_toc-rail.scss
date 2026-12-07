@@ -18,6 +18,37 @@
   display: none;
 }
 
+.wf-md-toc-host.is-modal-open .wf-md-toc-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: auto;
+  background-color: rgb(25 24 22 / 0.22);
+}
+
+.theme-dark .wf-md-toc-host.is-modal-open .wf-md-toc-backdrop {
+  background-color: rgb(0 0 0 / 0.48);
+}
+
+body.e-ink .wf-md-toc-host.is-modal-open .wf-md-toc-backdrop {
+  background-color: rgb(255 255 255 / 0.84);
+}
+
+.wf-md-toc-host.is-modal-open .wf-md-toc-card {
+  z-index: 1;
+}
+
+:is(.wf-md-toc-tick, .wf-toc-tab, .wf-md-toc-pin, .wf-md-toc-preview-expand):focus-visible {
+  outline: 1.5px solid var(--wf-ink, var(--text-normal));
+  outline-offset: 2px;
+}
+
+.wf-md-toc-card button.wf-reader-toc-item:focus-visible {
+  outline: 1.5px solid var(--wf-ink, var(--text-normal));
+  outline-offset: -2px;
+}
+
 .wf-reader-toc-host:not(.is-modal-open) {
   top: calc(50% - var(--wf-book-status-height, 36px) / 2);
 }

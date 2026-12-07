@@ -286,9 +286,12 @@ body.wf-reader-active .status-bar {
   pointer-events: none;
 }
 
-.wf-reader-remaining {
+.wf-reader-remaining,
+.wf-reader-remaining-label {
   flex: none;
-  font-size: 0.72rem;
+  font-family: var(--font-monospace-theme, var(--font-monospace));
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
   color: var(--text-faint);
   white-space: nowrap;
   user-select: none;
@@ -616,12 +619,12 @@ button.wf-reader-mention-card:hover .wf-reader-mention-title {
   color: var(--text-muted);
 }
 
-.wf-reader-remaining-label {
-  font-family: var(--font-monospace-theme, var(--font-monospace));
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-  white-space: nowrap;
+:is(.wf-reader-status, .wf-reader-search) button:is(.wf-reader-nav-btn, .wf-reader-layout-btn):focus-visible,
+.wf-reader-scrubber:focus-visible,
+button.wf-reader-colophon-btn:focus-visible,
+button.wf-reader-mention-card:focus-visible {
+  outline: 1.5px solid var(--wf-ink, var(--text-normal));
+  outline-offset: 2px;
 }
 
 .wf-reader-remaining-label[hidden] {

@@ -59,7 +59,8 @@ function pulseMatchingTarget(containerEl: HTMLElement | null, rec: AnnotationRec
   target.classList.remove("wf-anno-pulse");
   void target.offsetWidth;
   target.classList.add("wf-anno-pulse");
-  window.setTimeout(() => target.classList.remove("wf-anno-pulse"), 1400);
+  const win = target.ownerDocument.defaultView ?? window;
+  win.setTimeout(() => target.classList.remove("wf-anno-pulse"), 1400);
 }
 
 /**
@@ -283,21 +284,7 @@ export class AnnotationDrawer {
   }
 
   private renderItem(parent: HTMLElement, rec: AnnotationRecord): void {
-    const card = parent.createDiv({
-      cls: "wf-anno-drawer-item",
-      attr: { role: "button", tabindex: "0" },
-    });
-    card.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      void this.jumpToRecord(rec);
-    });
-    card.addEventListener("keydown", (evt) => {
-      if (evt.key === "Enter" || evt.key === " ") {
-        evt.preventDefault();
-        evt.stopPropagation();
-        void this.jumpToRecord(rec);
-      }
-    });
+    const card = parent.createDiv({ cls: "wf-anno-drawer-item" });
 
     const topRow = card.createDiv({ cls: "wf-anno-drawer-item-top" });
     const badgeWrap = topRow.createDiv({ cls: "wf-anno-drawer-badges" });
@@ -344,14 +331,25 @@ export class AnnotationDrawer {
       void this.deleteRecord(rec);
     });
 
-    if (rec.quote) {
-      card.createDiv({ cls: "wf-anno-drawer-quote", text: rec.quote });
+    if (rec.quote || (this.editingId !== rec.id && rec.noteText?.trim())) {
+      const jumpBtn = card.createEl("button", {
+        cls: "wf-anno-drawer-jump",
+        attr: { type: "button" },
+      });
+      if (rec.quote) {
+        jumpBtn.createDiv({ cls: "wf-anno-drawer-quote", text: rec.quote });
+      }
+      if (this.editingId !== rec.id && rec.noteText?.trim()) {
+        jumpBtn.createDiv({ cls: "wf-anno-drawer-note", text: rec.noteText.trim() });
+      }
+      jumpBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        void this.jumpToRecord(rec);
+      });
     }
 
     if (this.editingId === rec.id) {
       this.renderInlineEditor(card, rec);
-    } else if (rec.noteText?.trim()) {
-      card.createDiv({ cls: "wf-anno-drawer-note", text: rec.noteText.trim() });
     }
   }
 
@@ -392,12 +390,14 @@ export class AnnotationDrawer {
         if (nextText) void this.saveInlineNote(rec, nextText);
       }
     });
-    window.setTimeout(() => textarea.focus(), 10);
+    const win = textarea.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => textarea.focus(), 10);
   }
 
   private async jumpToRecord(rec: AnnotationRecord): Promise<void> {
     await this.opts.adapter.scrollToLine?.(rec.line, rec.anchor, rec.filePath ?? null);
-    window.setTimeout(() => {
+    const win = this.opts.hostEl.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => {
       pulseMatchingTarget(this.opts.adapter.getContainerEl(), rec);
     }, 60);
     if (this.opts.hostEl.clientWidth < 760) {

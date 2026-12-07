@@ -163,7 +163,17 @@ body.wf-typewriter-mode .markdown-source-view.mod-cm6 .cm-content {
   display: none;
 }
 
+:is(.wf-lp-fn-aside, .wf-lp-fn-jump-btn, .wf-marg-ref-close, .wf-marg-ref-title):focus-visible {
+  outline: 1.5px solid var(--wf-ink, var(--text-normal));
+  outline-offset: 2px;
+}
+
 @container wf-leaf (min-width: 68.01rem) {
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list -- offset right-margin ref card when right-edge TOC rail is active */
+  :where(.view-content:has(.wf-md-toc-host.is-right)) .markdown-source-view.is-readable-line-width.wf-marg-ref-host .wf-marg-ref {
+    right: 2.75rem;
+  }
+
   .markdown-source-view.is-readable-line-width.wf-marg-ref-host .wf-marg-ref {
     display: block;
     position: absolute;

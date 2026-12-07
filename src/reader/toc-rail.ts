@@ -164,16 +164,19 @@ export class TocRailWidget<T extends TocDisplayEntry> {
 
     const listCls = options.listClass ? `wf-toc-list ${options.listClass}` : "wf-toc-list";
     if (options.enableBookmarksTab) {
-      this.tabsEl = this.cardEl.createDiv({ cls: "wf-toc-tabs" });
+      this.tabsEl = this.cardEl.createDiv({
+        cls: "wf-toc-tabs",
+        attr: { role: "tablist" },
+      });
       this.tocTabBtn = this.tabsEl.createEl("button", {
         cls: "wf-toc-tab is-active",
         text: t("reader.tocTitle"),
-        attr: { type: "button" },
+        attr: { type: "button", role: "tab", "aria-selected": "true" },
       });
       this.bookmarksTabBtn = this.tabsEl.createEl("button", {
         cls: "wf-toc-tab",
         text: t("reader.bookmarksTab"),
-        attr: { type: "button" },
+        attr: { type: "button", role: "tab", "aria-selected": "false" },
       });
       this.tocTabBtn.addEventListener("click", (evt) => {
         evt.stopPropagation();
@@ -509,7 +512,9 @@ export class TocRailWidget<T extends TocDisplayEntry> {
     this.listEl.hidden = !isToc;
     if (this.bookmarksListEl) this.bookmarksListEl.hidden = isToc;
     this.tocTabBtn?.classList.toggle("is-active", isToc);
+    this.tocTabBtn?.setAttribute("aria-selected", isToc ? "true" : "false");
     this.bookmarksTabBtn?.classList.toggle("is-active", !isToc);
+    this.bookmarksTabBtn?.setAttribute("aria-selected", !isToc ? "true" : "false");
   }
 
   private renderBookmarksList(): void {
@@ -576,6 +581,21 @@ export class TocRailWidget<T extends TocDisplayEntry> {
         this.clearPreviewAndWave();
         if (!this.pinned) this.close(false);
         this.options.onSelect(tickItem.row.entry, tickItem.row.index, evt);
+      });
+      tickEl.addEventListener("focus", () => {
+        if (this.fullOpen || this.pinned || this.modalOpen) return;
+        this.hoveredTickIndex = tickItem.tickIndex;
+        this.previewOpen = true;
+        this.syncTickClasses();
+        this.renderHoveredPreview();
+        this.positionPreviewForHoveredTick();
+        this.syncClasses();
+      });
+      tickEl.addEventListener("blur", (evt) => {
+        const next = evt.relatedTarget instanceof Node ? evt.relatedTarget : null;
+        if (!next || !this.hostEl.contains(next)) {
+          this.clearPreviewAndWave();
+        }
       });
       this.tickEls.push(tickEl);
     }
@@ -755,6 +775,26 @@ export class TocRailWidget<T extends TocDisplayEntry> {
       return true;
     }
     if (!this.modalOpen && !this.fullOpen && !focusInside) return false;
+
+    if (this.activeTab === "bookmarks" && this.bookmarksListEl) {
+      const bmBtns = Array.from(this.bookmarksListEl.querySelectorAll<HTMLButtonElement>("button.wf-toc-bookmark-btn"));
+      if (bmBtns.length === 0) return false;
+      const curIdx = bmBtns.indexOf(activeDoc.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + bmBtns.length) % bmBtns.length;
+        bmBtns[nextIdx].focus();
+        return true;
+      }
+      if (event.key === "Enter" && curIdx >= 0) {
+        event.preventDefault();
+        bmBtns[curIdx].click();
+        return true;
+      }
+      return false;
+    }
+
     if (this.itemEls.length === 0) return false;
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

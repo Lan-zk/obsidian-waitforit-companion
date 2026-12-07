@@ -173,6 +173,7 @@ export class BookReaderView extends ItemView {
   async onOpen(): Promise<void> {
     this.containerEl.classList.add("wf-book-reader-pane");
     this.annotationActionBtn = this.addAction("highlighter", t("action.annotationToolbar"), () => {
+      this.searchOverlay?.close(false);
       this.annotationSession?.toggleToolbarExpanded();
     });
     this.annotationActionBtn.classList.add("wf-annotation-action");
@@ -430,6 +431,7 @@ export class BookReaderView extends ItemView {
     this.tocRail?.close(false);
     this.footnotePopover?.close(false);
     this.appearancePopover?.close(false);
+    this.annotationSession?.setToolbarExpanded(false);
     this.annotationSession?.closeDrawer(false);
     this.updateAppearanceBtnState();
     this.viewport?.classList.add("wf-search-open");

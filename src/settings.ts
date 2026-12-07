@@ -133,7 +133,7 @@ export class WaitforitSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: t("settings.groupMeadow"),
+        heading: t("settings.groupAtmosphere"),
         items: [
           {
             name: t("settings.enableMeadow.name"),
@@ -169,23 +169,6 @@ export class WaitforitSettingTab extends PluginSettingTab {
             name: t("settings.enableScrollFade.name"),
             desc: t("settings.enableScrollFade.desc"),
             control: { type: "toggle", key: "enableScrollFade" },
-          },
-        ],
-      },
-      {
-        type: "group",
-        heading: t("settings.groupSidenotes"),
-        items: [
-          {
-            name: t("settings.enableSidenotes.name"),
-            desc: t("settings.enableSidenotes.desc"),
-            control: { type: "toggle", key: "enableSidenotes" },
-          },
-          {
-            name: t("settings.hideBottomFootnotes.name"),
-            desc: t("settings.hideBottomFootnotes.desc"),
-            visible: () => this.plugin.settings.enableSidenotes,
-            control: { type: "toggle", key: "hideBottomFootnotesWhenFloated" },
           },
         ],
       },
@@ -319,23 +302,7 @@ export class WaitforitSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: t("settings.groupWriting"),
-        items: [
-          {
-            name: t("settings.typewriterMode.name"),
-            desc: t("settings.typewriterMode.desc"),
-            control: { type: "toggle", key: "typewriterMode" },
-          },
-          {
-            name: t("settings.paragraphFocus.name"),
-            desc: t("settings.paragraphFocus.desc"),
-            control: { type: "toggle", key: "paragraphFocus" },
-          },
-        ],
-      },
-      {
-        type: "group",
-        heading: t("settings.groupToc"),
+        heading: t("settings.groupOutlineWriting"),
         items: [
           {
             name: t("settings.tocPosition.name"),
@@ -349,6 +316,27 @@ export class WaitforitSettingTab extends PluginSettingTab {
                 hidden: t("settings.tocPosition.hidden"),
               },
             },
+          },
+          {
+            name: t("settings.enableSidenotes.name"),
+            desc: t("settings.enableSidenotes.desc"),
+            control: { type: "toggle", key: "enableSidenotes" },
+          },
+          {
+            name: t("settings.hideBottomFootnotes.name"),
+            desc: t("settings.hideBottomFootnotes.desc"),
+            visible: () => this.plugin.settings.enableSidenotes,
+            control: { type: "toggle", key: "hideBottomFootnotesWhenFloated" },
+          },
+          {
+            name: t("settings.typewriterMode.name"),
+            desc: t("settings.typewriterMode.desc"),
+            control: { type: "toggle", key: "typewriterMode" },
+          },
+          {
+            name: t("settings.paragraphFocus.name"),
+            desc: t("settings.paragraphFocus.desc"),
+            control: { type: "toggle", key: "paragraphFocus" },
           },
         ],
       },

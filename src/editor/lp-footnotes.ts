@@ -57,6 +57,7 @@ class LpFootnoteWidget extends WidgetType {
       cls: isReaderNote ? "wf-lp-fn-aside is-reader-note" : "wf-lp-fn-aside",
       attr: {
         role: "button",
+        tabindex: "0",
         "aria-label": `${this.fullText}`,
         title: this.fullText,
       },
@@ -87,13 +88,7 @@ class LpFootnoteWidget extends WidgetType {
       });
       view.focus();
     };
-    wrap.addEventListener("click", (evt) => {
-      evt.preventDefault();
-      evt.stopPropagation();
-      if (evt.metaKey || evt.ctrlKey) {
-        jumpToDef();
-        return;
-      }
+    const activateFn = () => {
       openInlineFootnoteQuickEdit({
         view,
         anchorEl: wrap,
@@ -103,6 +98,22 @@ class LpFootnoteWidget extends WidgetType {
         refPos: this.refPos,
         onJumpToDef: jumpToDef,
       });
+    };
+    wrap.addEventListener("click", (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      if (evt.metaKey || evt.ctrlKey) {
+        jumpToDef();
+        return;
+      }
+      activateFn();
+    });
+    wrap.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" || evt.key === " ") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        activateFn();
+      }
     });
     return wrap;
   }

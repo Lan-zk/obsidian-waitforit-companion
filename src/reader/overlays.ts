@@ -282,6 +282,15 @@ export class ReaderAppearancePopover {
 
     this.rootEl = pop;
     this.syncState();
+    pop.addEventListener("keydown", (evt) => {
+      if (evt.key === "Escape") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.close(true);
+      }
+    });
+    const win = pop.ownerDocument.defaultView ?? window;
+    win.setTimeout(() => decBtn.focus(), 10);
   }
 
   private stepScale(delta: number): void {

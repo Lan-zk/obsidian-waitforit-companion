@@ -207,6 +207,13 @@ export class PaperLightbox {
     this.mediaEl = mediaNode;
     this.applyTransform();
 
+    if (target.kind === "image" && target.el instanceof HTMLImageElement) {
+      const altText = target.el.alt.trim();
+      if (altText && !altText.includes("|")) {
+        root.createDiv({ cls: "wf-lightbox-caption", text: altText });
+      }
+    }
+
     decBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
       this.setScale(this.scale - 0.25);
@@ -340,11 +347,19 @@ export class PaperLightbox {
     mediaNode.addEventListener("pointerup", endDrag);
     mediaNode.addEventListener("pointercancel", endDrag);
 
+    const trapOrder = [decBtn, zoomBtn, incBtn, closeBtn];
     const onKeyDown = (evt: KeyboardEvent) => {
       if (evt.key === "Escape") {
         evt.preventDefault();
         evt.stopPropagation();
         this.close(true);
+      } else if (evt.key === "Tab") {
+        evt.preventDefault();
+        const curIdx = trapOrder.indexOf(doc.activeElement as HTMLButtonElement);
+        const dir = evt.shiftKey ? -1 : 1;
+        const nextIdx =
+          curIdx === -1 ? (evt.shiftKey ? trapOrder.length - 1 : 0) : (curIdx + dir + trapOrder.length) % trapOrder.length;
+        trapOrder[nextIdx].focus();
       } else if (evt.key === "+" || evt.key === "=") {
         evt.preventDefault();
         this.setScale(this.scale + 0.25);
