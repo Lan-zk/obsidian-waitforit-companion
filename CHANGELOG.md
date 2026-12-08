@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Redesigned **Bookshelf view** with a unified single-row header, compact Continue Reading hero strip, Book Details TOC chapter jump, and a 2-column phone cover grid; moved display mode (`Default` / `Cover` / `Spine`) and shelf style (`Light wood` / `Dark wood` / `Minimal`) into plugin Settings.
+- Added full shelf category management (`ManageShelvesModal` for create, rename, delete, and reorder) plus quick-create and category management actions directly from the Bookshelf filter bar and Book Details Edit panel.
+- Fixed spine color swatches rendering blank under Obsidian's `button:not(.clickable-icon)` specificity (`.wf-bookshelf-view button.wf-bs-swatch`), added live cover/spine color preview while editing, and added regression coverage in `scripts/tests/bookshelf.mjs`.
+- Elevated no-cover typographic book covers to three artisanal editorial binding styles (Clothband, Inset Frame, Folio Seal) with warm paper depth, headband accent, spine crease, and dark-mode fidelity.
+- Unified Reader overlays, added ink-rail modal backdrop, polished annotations drawer keyboard/accessibility interactions, refined lightbox touch/focus handling, and consolidated Settings hierarchy.
+
 ## 0.4.2
 
 - Fixed iOS/iPad WKWebView auto-zoom on Bookshelf search, detail edit fields, and picker inputs by setting `font-size: 16px` under `body.is-mobile` (`src/styles/_bookshelf.scss`).
