@@ -113,7 +113,8 @@ export async function renderEndOfBookSections(params: {
   onExportDigest: () => void;
   onOpenShelf: () => void;
   onExitReader: () => void;
-  onOpenMention: (file: TFile) => void;
+  component: Component;
+  onOpenMention: (file: TFile, line?: number) => void;
 }): Promise<void> {
   const { app, contentEl, source, totalChars, estimatedPages, isStale } = params;
   const files = source.getFiles();
@@ -142,6 +143,7 @@ export async function renderEndOfBookSections(params: {
     contentEl,
     source,
     isStale,
+    component: params.component,
     onOpenMention: params.onOpenMention,
   });
 }
@@ -152,6 +154,7 @@ export class ReaderAppearancePopover {
   private layoutBtns = new Map<WaitforitCompanionSettings["bookPageMode"], HTMLButtonElement>();
   private styleBtns = new Map<WaitforitCompanionSettings["bookPageStyle"], HTMLButtonElement>();
   private animBtn: HTMLButtonElement | null = null;
+  private readonly typographySync: (() => void)[] = [];
 
   constructor(
     private readonly viewport: HTMLElement,
@@ -168,7 +171,7 @@ export class ReaderAppearancePopover {
   }
 
   contains(target: EventTarget | null): boolean {
-    return target instanceof Node && this.rootEl !== null && this.rootEl.contains(target);
+    return Boolean((target as Node | null)?.nodeType && this.rootEl?.contains(target as Node));
   }
 
   toggle(): boolean {
@@ -222,6 +225,77 @@ export class ReaderAppearancePopover {
     });
     decBtn.addEventListener("click", () => this.stepScale(-0.05));
     incBtn.addEventListener("click", () => this.stepScale(0.05));
+
+    for (const [key, label, min, max, step] of [
+      ["bookLineHeight", t("reader.aaLineHeight"), 1.5, 2, 0.04],
+      ["bookMarginScale", t("reader.aaMargin"), 0.5, 1.5, 0.1],
+    ] as const) {
+      const row = body.createDiv({ cls: "wf-reader-aa-row" });
+      row.createSpan({ cls: "wf-reader-aa-label", text: label });
+      const group = row.createDiv({ cls: "wf-reader-aa-seg" });
+      const change = (sign: -1 | 1) => {
+        const current = this.getSettings()[key];
+        const next = Math.max(min, Math.min(max, Math.round((current + sign * step) * 100) / 100));
+        if (next !== current) {
+          this.onUpdateSetting(key, next);
+          this.syncState();
+        }
+      };
+      const decrease = group.createEl("button", {
+        cls: "wf-reader-aa-opt", text: "−",
+        attr: { type: "button", "aria-label": t("reader.aaDecreaseValue", { label }) },
+      });
+      const value = group.createSpan({ cls: "wf-reader-aa-val", attr: { "aria-live": "polite" } });
+      const increase = group.createEl("button", {
+        cls: "wf-reader-aa-opt", text: "+",
+        attr: { type: "button", "aria-label": t("reader.aaIncreaseValue", { label }) },
+      });
+      decrease.addEventListener("click", () => change(-1));
+      increase.addEventListener("click", () => change(1));
+      this.typographySync.push(() => {
+        const current = this.getSettings()[key];
+        value.setText(key === "bookLineHeight" ? current.toFixed(2) : `${Math.round(current * 100)}%`);
+        decrease.disabled = current <= min;
+        increase.disabled = current >= max;
+      });
+    }
+
+    const justifyRow = body.createDiv({ cls: "wf-reader-aa-row" });
+    const justifyLabel = t("reader.aaJustify");
+    justifyRow.createSpan({ cls: "wf-reader-aa-label", text: justifyLabel });
+    const justify = justifyRow.createEl("button", {
+      cls: "wf-reader-aa-opt wf-reader-aa-toggle",
+      attr: { type: "button", "aria-label": justifyLabel },
+    });
+    justify.addEventListener("click", () => {
+      this.onUpdateSetting("bookJustify", !this.getSettings().bookJustify);
+      this.syncState();
+    });
+    this.typographySync.push(() => {
+      const active = this.getSettings().bookJustify;
+      justify.classList.toggle("is-active", active);
+      justify.setAttribute("aria-pressed", String(active));
+      justify.setText(active ? t("reader.aaOn") : t("reader.aaOff"));
+    });
+
+    const footnoteRow = body.createEl("label", { cls: "wf-reader-aa-row" });
+    footnoteRow.createSpan({ cls: "wf-reader-aa-label", text: t("reader.aaFootnotes") });
+    const footnotes = footnoteRow.createEl("select", { cls: "wf-reader-aa-select" });
+    for (const [value, text] of [
+      ["popover", t("reader.aaFootnotePopover")],
+      ["inline", t("reader.aaFootnoteInline")],
+      ["hidden", t("reader.aaFootnoteHidden")],
+    ] as const) {
+      footnotes.createEl("option", { text, value });
+    }
+    footnotes.addEventListener("change", () => {
+      const value = footnotes.value;
+      if (value === "popover" || value === "inline" || value === "hidden") {
+        this.onUpdateSetting("bookFootnoteMode", value);
+        this.syncState();
+      }
+    });
+    this.typographySync.push(() => { footnotes.value = this.getSettings().bookFootnoteMode; });
 
     // Page mode
     const modeRow = body.createDiv({ cls: "wf-reader-aa-row" });
@@ -310,6 +384,7 @@ export class ReaderAppearancePopover {
     if (!this.rootEl) return;
     this.reposition();
     const s = this.getSettings();
+    for (const sync of this.typographySync) { sync(); }
     this.scaleValEl?.setText(`${Math.round(s.bookFontScale * 100)}%`);
     for (const [mode, btn] of this.layoutBtns.entries()) {
       const active = s.bookPageMode === mode;
@@ -335,6 +410,7 @@ export class ReaderAppearancePopover {
     this.rootEl = null;
     this.scaleValEl = null;
     this.animBtn = null;
+    this.typographySync.length = 0;
     this.layoutBtns.clear();
     this.styleBtns.clear();
     this.onClose?.(refocus);

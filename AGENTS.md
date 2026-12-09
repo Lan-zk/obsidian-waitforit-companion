@@ -4,3 +4,4 @@
 - Build & sync to `../obsidian-waitforit-theme/test-vault`: `npm run build`
 - Source: `src/` (`reader/`, `editor/`, `meadow/`, `export/`, `styles/`)
 - Automated gates: `scripts/lint.mjs`, `test/*.test.mjs`, `scripts/test-e2e.mjs`
+- Roadmap (Theme + Companion): `../obsidian-waitforit-theme/ROADMAP.md`

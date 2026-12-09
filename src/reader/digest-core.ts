@@ -89,6 +89,21 @@ export function appendDigestDocument(
   return `${base}\n\n---\n\n## ${appendSubheading}\n\n${demoted}\n`;
 }
 
+/** Gets the closest heading at or before the selection start in this rendered note. */
+export function findExcerptHeading(root: HTMLElement, range: Range): string | null {
+  let heading: string | null = null;
+  for (const el of root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
+    if (el.closest(".wf-reader-doc-title, .markdown-embed, blockquote, .callout")) {
+      continue;
+    }
+    // A heading inside the selection can begin at its start, or later in the passage.
+    if (range.comparePoint(el, 0) === -1 || el.contains(range.startContainer)) {
+      heading = el.textContent?.trim() || heading;
+    }
+  }
+  return heading;
+}
+
 export function appendSelectionExcerptDocument(
   existingRaw: string | null,
   params: {

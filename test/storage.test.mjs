@@ -20,6 +20,8 @@ async function loadStorageModule() {
 }
 
 const DEFAULT_TEST_SETTINGS = {
+  waitforitPreset: "",
+  autoCollapsePropertiesInReadingView: false,
   enableMeadow: true,
   fpsCap: 24,
   grassDensity: 1.0,
@@ -27,20 +29,33 @@ const DEFAULT_TEST_SETTINGS = {
   enableScrollFade: true,
   enableSidenotes: true,
   hideBottomFootnotesWhenFloated: false,
-  latinFontPreset: "theme",
+  latinFontPreset: "default",
   latinFontCustom: "",
-  cjkFontPreset: "theme",
+  cjkFontPreset: "default",
   cjkFontCustom: "",
-  marginaliaFontPreset: "theme",
+  marginaliaFontPreset: "default",
   marginaliaFontCustom: "",
   bookPageMode: "auto",
   bookFontScale: 1.0,
+  bookLineHeight: 1.72,
+  bookMarginScale: 1,
+  bookJustify: false,
+  bookFootnoteMode: "popover",
+  autoCollapseSidebarsInReader: false,
   bookAnimate: true,
   bookPageStyle: "curl",
   readingFolder: "",
+  shelfViewMode: "hybrid",
+  shelfMaterial: "hinoki",
+  showRemainingReadingTime: true,
   tocPosition: "left",
   enableReadingAnnotations: true,
+  annotationToolbarExpanded: false,
+  annotationBrushColor: "yellow",
+  annotationAlsoHighlight: false,
   digestFolder: "Reading Notes",
+  typewriterMode: false,
+  paragraphFocus: false,
 };
 
 test("migrateStorageData losslessly migrates v1 _readingPositions and _layoutRate to v2", async () => {
@@ -229,4 +244,70 @@ test("upsertBookShelfMeta, removeBookRecord, and renameBookPaths preserve shelf 
   const removed = removeBookRecord(migrated.data.books, "file:Books/NewName.epub");
   assert.equal(removed.removed, true);
   assert.deepEqual(Object.keys(removed.books), []);
+});
+
+test("normalizeSettings keeps known keys, validates types, and bounds numeric settings", async () => {
+  const { normalizeSettings } = await loadStorageModule();
+  const raw = JSON.parse('{"__proto__":{"polluted":true},"stale":true,"fpsCap":999,"grassDensity":0,"windStrength":5,"bookFontScale":0.1,"enableMeadow":"false","bookPageMode":"unsupported","digestFolder":"Excerpts"}');
+  const settings = normalizeSettings(raw, DEFAULT_TEST_SETTINGS);
+  assert.deepEqual(Object.keys(settings), Object.keys(DEFAULT_TEST_SETTINGS));
+  assert.equal(Object.getPrototypeOf(settings), Object.prototype);
+  assert.equal(settings.fpsCap, 24);
+  assert.equal(settings.grassDensity, 0.6);
+  assert.equal(settings.windStrength, 1.8);
+  assert.equal(settings.bookFontScale, 0.7);
+  assert.equal(settings.enableMeadow, true);
+  assert.equal(settings.bookPageMode, "auto");
+  assert.equal(settings.digestFolder, "Excerpts");
+
+  const invalid = normalizeSettings({
+    fpsCap: 0, grassDensity: NaN, windStrength: Infinity, bookFontScale: 4,
+    waitforitPreset: "unsupported", autoCollapsePropertiesInReadingView: true,
+  }, DEFAULT_TEST_SETTINGS);
+  assert.equal(invalid.waitforitPreset, "");
+  assert.equal(invalid.autoCollapsePropertiesInReadingView, true);
+  assert.equal(invalid.fpsCap, 12);
+  assert.equal(invalid.grassDensity, DEFAULT_TEST_SETTINGS.grassDensity);
+  assert.equal(invalid.windStrength, DEFAULT_TEST_SETTINGS.windStrength);
+  assert.equal(invalid.bookFontScale, 1.6);
+});
+
+test("storage round-trips user pace and pre-focus sidebars in v2, with safe legacy normalization", async () => {
+  const { migrateStorageData } = await loadStorageModule();
+  const prior = { left: true, right: false };
+  const data = migrateStorageData({ readingCpm: 1150, sidebarPrev: prior }, DEFAULT_TEST_SETTINGS).data;
+  const saved = JSON.parse(JSON.stringify(data));
+  assert.equal(saved.schemaVersion, 2);
+  assert.equal(saved.readingCpm, 1150);
+  assert.deepEqual(saved.sidebarPrev, prior);
+  assert.deepEqual(migrateStorageData(saved, DEFAULT_TEST_SETTINGS).data, saved);
+  for (const readingCpm of [-1, 0, "1150", Infinity, NaN]) {
+    assert.equal(migrateStorageData({ ...saved, readingCpm }, DEFAULT_TEST_SETTINGS).data.readingCpm, undefined);
+  }
+  assert.equal(migrateStorageData({ ...saved, readingCpm: 99999 }, DEFAULT_TEST_SETTINGS).data.readingCpm, 12000);
+  assert.equal(migrateStorageData({ ...saved, readingCpm: 1 }, DEFAULT_TEST_SETTINGS).data.readingCpm, 200);
+  assert.equal(migrateStorageData({ ...saved, sidebarPrev: { left: false } }, DEFAULT_TEST_SETTINGS).data.sidebarPrev, undefined);
+});
+
+test("Aa normalization clamps numeric controls and preserves only valid modes and booleans", async () => {
+  const { normalizeSettings } = await loadStorageModule();
+  const malformed = normalizeSettings({
+    bookLineHeight: Infinity, bookMarginScale: -1, bookJustify: "true",
+    bookFootnoteMode: "endnotes", autoCollapseSidebarsInReader: 1,
+  }, DEFAULT_TEST_SETTINGS);
+  assert.equal(malformed.bookLineHeight, 1.72);
+  assert.equal(malformed.bookMarginScale, 0.5);
+  assert.equal(malformed.bookJustify, false);
+  assert.equal(malformed.bookFootnoteMode, "popover");
+  assert.equal(malformed.autoCollapseSidebarsInReader, false);
+  const valid = normalizeSettings({
+    bookLineHeight: 3, bookMarginScale: 4, bookJustify: true,
+    bookFootnoteMode: "inline", autoCollapseSidebarsInReader: true,
+  }, DEFAULT_TEST_SETTINGS);
+  assert.equal(valid.bookLineHeight, 2);
+  assert.equal(valid.bookMarginScale, 1.5);
+  assert.equal(valid.bookJustify, true);
+  assert.equal(valid.bookFootnoteMode, "inline");
+  assert.equal(valid.autoCollapseSidebarsInReader, true);
+  assert.equal(normalizeSettings({ bookFootnoteMode: "hidden" }, DEFAULT_TEST_SETTINGS).bookFootnoteMode, "hidden");
 });

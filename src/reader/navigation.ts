@@ -1,3 +1,5 @@
+import { RovingTabStop } from "./roving-tab-stop";
+import { remainingReadingLabel } from "./reading-pace";
 import { Notice, parseLinktext, setIcon, type App, type TFile } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
@@ -195,49 +197,6 @@ export function firstClientRect(range: Range): DOMRect {
   return rects.length > 0 ? rects[0] : range.getBoundingClientRect();
 }
 
-/**
- * Manages text anchors, reading progress persistence, heading-page index,
- * internal link jumps, and the in-reader back/forward history stack.
- */
-export interface ReadingPaceSample {
-  /** Epoch ms of the page turn. */
-  t: number;
-  /** Global book progress 0..1 after the turn. */
-  g: number;
-}
-
-export const READING_PACE_MIN_GAP_MS = 2000;
-export const READING_PACE_MAX_GAP_MS = 180000;
-/** Forward jumps above this progress delta are navigation, not reading. */
-export const READING_PACE_MAX_DELTA = 0.25;
-export const READING_PACE_SAMPLE_CAP = 40;
-
-/**
- * Estimates reading speed as global-progress-per-ms over recent sequential page
- * turns, ignoring speed-skims (<2s), idle gaps (>180s), backward turns, and jumps.
- */
-export function computeReadingPace(samples: readonly ReadingPaceSample[]): number | null {
-  let deltaProgress = 0;
-  let deltaTime = 0;
-  for (let i = 1; i < samples.length; i++) {
-    const gap = samples[i].t - samples[i - 1].t;
-    const delta = samples[i].g - samples[i - 1].g;
-    if (gap < READING_PACE_MIN_GAP_MS || gap > READING_PACE_MAX_GAP_MS) continue;
-    if (delta <= 0 || delta > READING_PACE_MAX_DELTA) continue;
-    deltaProgress += delta;
-    deltaTime += gap;
-  }
-  return deltaTime > 0 ? deltaProgress / deltaTime : null;
-}
-
-/** Projects minutes left from the current progress and measured pace; null when unmeasured. */
-export function estimateRemainingMinutes(progress: number, pace: number | null): number | null {
-  if (!pace || pace <= 0) return null;
-  const remaining = 1 - Math.max(0, Math.min(1, progress));
-  if (remaining <= 0) return 0;
-  return remaining / pace / 60000;
-}
-
 export class ReaderNavigation {
   private anchorIndex: DomTextIndex | null = null;
   private readingAnchor: TextAnchor | null = null;
@@ -297,30 +256,29 @@ export class ReaderNavigation {
     this.pendingPageRatio = pageRatio;
   }
 
-  private paceSamples: ReadingPaceSample[] = [];
+  private pageShownAt: number | null = null;
 
-  /** Records one genuine sequential page turn for reading-speed estimation. */
-  noteReadingPace(): void {
-    const g = this.globalProgress();
-    const last = this.paceSamples[this.paceSamples.length - 1];
-    if (last && Math.abs(last.g - g) < 1e-6) return;
-    this.paceSamples.push({ t: Date.now(), g });
-    if (this.paceSamples.length > READING_PACE_SAMPLE_CAP) this.paceSamples.shift();
+  recordForwardTurn(): void {
+    const shownAt = this.pageShownAt;
+    if (shownAt === null || !this.host.isMeasured() || this.hasPendingTargets()) return;
+    const chars = this.host.getSplit()?.chars[this.host.getChapterIndex()] ?? 0;
+    this.host.plugin.noteReadingSpeed(chars / this.host.getTotalPages(), Date.now() - shownAt);
   }
 
   resetReadingPace(): void {
-    this.paceSamples = [];
+    this.pageShownAt = null;
   }
 
-  /** Remaining-reading label for the status bar, or null when disabled/unmeasured. */
+  startReadingPage(): void {
+    this.pageShownAt = Date.now();
+  }
+
   getRemainingLabel(): string | null {
-    const settings = this.host.plugin.settings;
-    if (!settings.showRemainingReadingTime) return null;
-    const minutes = estimateRemainingMinutes(this.globalProgress(), computeReadingPace(this.paceSamples));
-    if (minutes === null || minutes <= 0) return null;
-    if (minutes < 1) return t("reader.remainingUnderMinute");
-    if (minutes >= 90) return t("reader.remainingHours", { h: Math.round(minutes / 60) });
-    return t("reader.remainingMinutes", { n: Math.round(minutes) });
+    const { plugin } = this.host;
+    if (!plugin.settings.showRemainingReadingTime) return null;
+    return remainingReadingLabel(
+      this.host.getSplit()?.totalChars, this.globalProgress(), plugin.getReadingCpm()
+    );
   }
 
   onUserPageTurn(): void {
@@ -740,6 +698,32 @@ export class ReaderNavigation {
     return { pct, label };
   }
 
+  async goToBookEdge(edge: "start" | "end"): Promise<void> {
+    const chapterCount = this.host.getSplit()?.chapters.length ?? 0;
+    if (chapterCount === 0) {
+      return;
+    }
+
+    const landAtEnd = edge === "end";
+    const chapter = landAtEnd ? chapterCount - 1 : 0;
+    const sameChapter = chapter === this.host.getChapterIndex() && this.host.isMeasured();
+    const page = landAtEnd ? Math.max(0, this.host.getTotalPages() - 1) : 0;
+    if (sameChapter && page === this.host.getPage()) {
+      return;
+    }
+
+    this.pushHistoryCheckpoint();
+    this.clearPendingTargets();
+    if (sameChapter) {
+      this.goTo(page, true);
+      return;
+    }
+
+    await this.host.renderChapter(chapter, { landAtEnd });
+    this.host.updateStatus();
+    this.host.app.workspace.requestSaveLayout();
+  }
+
   async goToGlobalRatio(ratio: number): Promise<void> {
     const split = this.host.getSplit();
     if (!split || split.totalChars <= 0) return;
@@ -786,13 +770,14 @@ export class ReaderNavigation {
     });
     if (!step) return false;
 
+    if (step.kind === "heading") {
+      this.goToTocEntry(step.entry);
+      return true;
+    }
+
     this.pushHistoryCheckpoint();
     if (step.kind === "page") {
       this.goTo(step.page);
-      return true;
-    }
-    if (step.kind === "heading") {
-      this.goToTocEntry(step.entry);
       return true;
     }
     this.onUserPageTurn();
@@ -944,15 +929,18 @@ export class ReaderNavigation {
     });
   }
 
-  goTo(page: number, instant = false, skipOverlay = false): void {
+  goTo(page: number, instant = false, skipOverlay = false, sequential = false): void {
     const current = this.host.getPage();
     const target = Math.max(0, Math.min(page, this.host.getTotalPages() - 1));
     if (target !== current) {
       const direction = target > current ? 1 : -1;
+      if (sequential && target === current + 1) {
+        this.recordForwardTurn();
+      }
       this.host.dismissTurnPopovers();
       this.onUserPageTurn();
       this.host.setPage(target);
-      if (Math.abs(target - current) === 1) this.noteReadingPace();
+      this.startReadingPage();
       this.host.applyTransform(instant, direction, current, false, skipOverlay);
       this.host.updateStatus();
       this.persistCurrentReadingPosition();
@@ -962,9 +950,12 @@ export class ReaderNavigation {
   }
 
   commitInteractiveCurlPage(targetPage: number): void {
+    if (targetPage === this.host.getPage() + 1) {
+      this.recordForwardTurn();
+    }
     this.host.setPage(targetPage);
     this.onUserPageTurn();
-    this.noteReadingPace();
+    this.startReadingPage();
     this.host.applyTransform(true, 0, targetPage, true);
     this.host.updateStatus();
     this.persistCurrentReadingPosition();
@@ -976,10 +967,15 @@ export class ReaderNavigation {
     if (!this.host.getSplit()) return;
     if (entry.chapter === this.host.getChapterIndex()) {
       const el = this.resolveTocEntryEl(entry);
-      if (el) this.goTo(this.pageOfRect(el.getBoundingClientRect()));
+      if (el) {
+        this.pushHistoryCheckpoint();
+        this.goTo(this.pageOfRect(el.getBoundingClientRect()));
+        this.host.updateStatus();
+      }
       return;
     }
-    this.onUserPageTurn();
+    this.pushHistoryCheckpoint();
+    this.clearPendingTargets();
     this.setPendingHeading({ index: entry.headingInChapter, text: entry.text });
     void this.host.renderChapter(entry.chapter);
     this.host.app.workspace.requestSaveLayout();
@@ -1055,8 +1051,9 @@ export class ReaderNavigation {
   goToSearchHit(hit: SearchHit): void {
     const content = this.host.getContentEl();
     if (!this.host.getSplit() || !content) return;
+    this.pushHistoryCheckpoint();
     if (hit.chapter !== this.host.getChapterIndex()) {
-      this.onUserPageTurn();
+      this.clearPendingTargets();
       this.setPendingSearch({
         query: hit.query,
         ordinal: hit.ordinal,
@@ -1076,6 +1073,7 @@ export class ReaderNavigation {
     } else {
       this.goTo(Math.round(hit.fraction * (this.host.getTotalPages() - 1)), true);
     }
+    this.host.updateStatus();
   }
 
   async goNext(instant = false): Promise<boolean> {
@@ -1083,14 +1081,15 @@ export class ReaderNavigation {
     if (!split) return false;
     const page = this.host.getPage();
     if (page < this.host.getTotalPages() - 1) {
-      this.goTo(page + 1, instant);
+      this.goTo(page + 1, instant, false, true);
       return true;
     }
     const chapterIndex = this.host.getChapterIndex();
     if (chapterIndex < split.chapters.length - 1) {
+      this.recordForwardTurn();
       this.onUserPageTurn();
       await this.host.renderChapter(chapterIndex + 1, { direction: 1 });
-      this.noteReadingPace();
+      this.startReadingPage();
       this.host.updateStatus();
       this.host.app.workspace.requestSaveLayout();
       return true;
@@ -1109,7 +1108,7 @@ export class ReaderNavigation {
     if (chapterIndex > 0) {
       this.onUserPageTurn();
       await this.host.renderChapter(chapterIndex - 1, { landAtEnd: true, direction: -1 });
-      this.noteReadingPace();
+      this.startReadingPage();
       this.host.updateStatus();
       this.host.app.workspace.requestSaveLayout();
       return true;
@@ -1189,6 +1188,7 @@ export class ReaderNavigation {
 
 export interface ReaderStatusHandles {
   statusBar: HTMLDivElement;
+  roving: RovingTabStop;
   scrubberEl: HTMLDivElement;
   scrubberFillEl: HTMLDivElement;
   scrubPreviewEl: HTMLDivElement;
@@ -1223,7 +1223,11 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
   const scrubPreviewEl = scrubberEl.createDiv({ cls: "wf-reader-scrub-preview" });
   scrubPreviewEl.hidden = true;
 
-  const navGroup = statusBar.createDiv({ cls: "wf-reader-status-group" });
+  const controls = statusBar.createDiv({
+    cls: "wf-reader-status-controls",
+    attr: { role: "toolbar", "aria-label": t("reader.statusToolbar") },
+  });
+  const navGroup = controls.createDiv({ cls: "wf-reader-status-group" });
   const attr = (label: string, extra?: Record<string, string>) => ({
     type: "button",
     "aria-label": label,
@@ -1247,12 +1251,12 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
     text: "›",
     attr: attr(t("reader.nextPage")),
   });
-  const centerGroup = statusBar.createDiv({ cls: "wf-reader-status-center" });
+  const centerGroup = controls.createDiv({ cls: "wf-reader-status-center" });
   const statusMetaEl = centerGroup.createSpan({ cls: "wf-reader-meta-label" });
   const remainingEl = centerGroup.createSpan({ cls: "wf-reader-remaining-label" });
   remainingEl.hidden = true;
 
-  const rightGroup = statusBar.createDiv({ cls: "wf-reader-status-actions" });
+  const rightGroup = controls.createDiv({ cls: "wf-reader-status-actions" });
   const aaBtn = rightGroup.createEl("button", {
     cls: "wf-reader-layout-btn wf-reader-aa-btn clickable-icon",
     text: "Aa",
@@ -1280,6 +1284,7 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
 
   return {
     statusBar,
+    roving: new RovingTabStop(controls),
     scrubberEl,
     scrubberFillEl,
     scrubPreviewEl,
@@ -1366,6 +1371,7 @@ export function updateReaderStatusBar(
   handles.statusMetaEl.setText(sectionTitle);
   handles.remainingEl.setText(remainingLabel ?? "");
   handles.remainingEl.hidden = !remainingLabel;
+  handles.roving.ensure();
 }
 
 export function attachScrubberEvents(
@@ -1440,8 +1446,12 @@ export function attachScrubberEvents(
     let next: number | null = null;
     if (e.key === "ArrowRight") next = Math.min(1, cur + 0.05);
     else if (e.key === "ArrowLeft") next = Math.max(0, cur - 0.05);
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = 1;
+    else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      e.stopPropagation();
+      void nav.goToBookEdge(e.key === "Home" ? "start" : "end");
+      return;
+    }
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();

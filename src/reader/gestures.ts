@@ -65,7 +65,9 @@ export interface ScopeHost {
   getFootnotePopover(): FootnotePopover | null;
   getAppearancePopover?(): { isOpen(): boolean; close(refocus?: boolean): boolean } | null;
   getLightbox?(): { isOpen(): boolean; close(restoreFocus?: boolean): boolean } | null;
-  getTotalPages(): number;
+  goToBookEdge(edge: "start" | "end"): Promise<void>;
+  adjustFontScale(delta: number): void;
+  toggleBookmark(): void;
   openSearch(): void;
   goNext(instant?: boolean): Promise<boolean>;
   goPrevious(instant?: boolean): Promise<boolean>;
@@ -73,8 +75,7 @@ export interface ScopeHost {
   goHistoryBack(): Promise<void>;
   goHistoryForward(): Promise<void>;
   toggleToc(): void;
-  goTo(page: number, instant?: boolean): void;
-  leaveReader(): Promise<void>;
+  escapeReader(): void;
 }
 
 /** Builds the Obsidian key-binding Scope for BookReaderView. */
@@ -173,6 +174,15 @@ export function createReaderScope(
   bindKey(["Shift"], " ", (evt) => void host.goPrevious(evt.repeat), false, true);
   bindKey([], "a", (evt) => void host.goPrevious(evt.repeat));
 
+  bindKey([], "Backspace", () => void host.goHistoryBack());
+  bindKey(["Mod"], "=", () => host.adjustFontScale(0.05));
+  bindKey(["Mod"], "-", () => host.adjustFontScale(-0.05));
+  bindKey(["Mod"], "b", (evt) => {
+    if (!evt.repeat) {
+      host.toggleBookmark();
+    }
+  });
+
   bindKey(["Alt"], "ArrowLeft", () => void host.goHistoryBack());
   bindKey(["Alt"], "ArrowRight", () => void host.goHistoryForward());
   bindKey(["Shift"], "ArrowRight", () => void host.stepChapter(1));
@@ -188,9 +198,19 @@ export function createReaderScope(
   }
 
   bindKey([], "t", () => host.toggleToc());
-  bindKey([], "Home", () => host.goTo(0, true));
-  bindKey([], "End", () => host.goTo(host.getTotalPages() - 1, true));
-  bindKey([], "Escape", () => void host.leaveReader(), true);
+  bindKey([], "Home", (evt) => {
+    if (!evt.repeat) {
+      void host.goToBookEdge("start");
+    }
+  });
+  bindKey([], "End", (evt) => {
+    if (!evt.repeat) {
+      void host.goToBookEdge("end");
+    }
+  });
+  bindKey([], "Escape", (event) => {
+    if (!event.repeat) { host.escapeReader(); }
+  }, true);
 
   return scope;
 }
@@ -213,6 +233,7 @@ export interface GestureHost {
   getFootnotePopover(): FootnotePopover | null;
   getSearchOverlay(): SearchOverlay | null;
   getAnnotationSession(): AnnotationSession | null;
+  toggleReadingChrome?(): void;
   getAppearancePopover?(): { isOpen(): boolean; contains(t: EventTarget | null): boolean; close(refocus?: boolean): boolean } | null;
   getLightbox?(): { isOpen(): boolean } | null;
   tryOpenLightbox?(target: EventTarget | null): boolean;
@@ -398,7 +419,7 @@ export class ReaderGestureController {
   }
 
   private onWheel(event: WheelEvent): void {
-    const target = event.target instanceof Element ? event.target : null;
+    const target = (event.target as Node | null)?.nodeType === 1 ? event.target as Element : null;
     if (
       this.host.getLightbox?.()?.isOpen() ||
       this.host.getTocRail()?.contains(target) ||
@@ -425,7 +446,7 @@ export class ReaderGestureController {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    const target = event.target instanceof Element ? event.target : null;
+    const target = (event.target as Node | null)?.nodeType === 1 ? event.target as Element : null;
     const aaPop = this.host.getAppearancePopover?.();
     if (aaPop?.isOpen() && !aaPop.contains(event.target) && !target?.closest(".wf-reader-aa-btn")) {
       this.lastOverlayDismissAt = Date.now();
@@ -601,7 +622,7 @@ export class ReaderGestureController {
     }
     if (Date.now() - this.lastTouchAt < 650) return;
 
-    const target = event.target instanceof Element ? event.target : null;
+    const target = (event.target as Node | null)?.nodeType === 1 ? event.target as Element : null;
     const aaPop = this.host.getAppearancePopover?.();
     if (aaPop?.isOpen() && !aaPop.contains(event.target) && !target?.closest(".wf-reader-aa-btn")) {
       this.lastOverlayDismissAt = Date.now();
@@ -681,6 +702,7 @@ export class ReaderGestureController {
     const zoneRatio = Platform.isMobile ? 1 / 3 : 0.24;
     if (x < rect.width * zoneRatio) void this.host.goPrevious();
     else if (x > rect.width * (1 - zoneRatio)) void this.host.goNext();
+    else this.host.toggleReadingChrome?.();
   }
 
   private previewFontScale(d1: number): void {
@@ -735,7 +757,7 @@ export class ReaderGestureController {
       this.cancelTouches();
       return;
     }
-    const target = event.target instanceof Element ? event.target : null;
+    const target = (event.target as Node | null)?.nodeType === 1 ? event.target as Element : null;
     if (
       annotations?.isPenMode() ||
       annotations?.contains(target) ||
@@ -921,7 +943,7 @@ export class ReaderGestureController {
       return;
     }
 
-    const touchTarget = event.target instanceof Element ? event.target : null;
+    const touchTarget = (event.target as Node | null)?.nodeType === 1 ? event.target as Element : null;
     const tocRail = this.host.getTocRail();
     const footnotePopover = this.host.getFootnotePopover();
     const aaPop = this.host.getAppearancePopover?.();
@@ -976,6 +998,7 @@ export class ReaderGestureController {
         const x = touch.clientX - rect.left;
         if (x < rect.width / 3) void this.host.goPrevious();
         else if (x > (rect.width * 2) / 3) void this.host.goNext();
+        else this.host.toggleReadingChrome?.();
       }
       return;
     }

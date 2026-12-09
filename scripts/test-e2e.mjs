@@ -6,6 +6,8 @@ import { runAnnotationsFlowSuite } from "./tests/annotations-flow.mjs";
 import { runMobileLayoutSuite } from "./tests/mobile-layout.mjs";
 import { runBookshelfSuite } from "./tests/bookshelf.mjs";
 
+import { runStandaloneFallbackSuite } from "./tests/standalone-fallback.mjs";
+
 const only = process.argv.find((arg) => arg.startsWith("--suite="))?.slice("--suite=".length) ?? "all";
 const runs = (name) => only === "all" || only === name;
 
@@ -22,6 +24,7 @@ await withChrome(async ({ openPage }) => {
   await page.close();
   if (runs("mobile-layout")) await runMobileLayoutSuite(openPage);
   if (runs("bookshelf")) await runBookshelfSuite(openPage);
+  if (runs("standalone-fallback")) await runStandaloneFallbackSuite(openPage);
 });
 
 console.log(`[test:e2e] Chromium suites verified (${only})`);

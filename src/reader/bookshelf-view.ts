@@ -1,3 +1,4 @@
+import { remainingReadingLabel } from "./reading-pace";
 import { ItemView, Notice, Platform, TFile, TFolder, setIcon, type WorkspaceLeaf } from "obsidian";
 import { t, type MessageKey } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
@@ -9,7 +10,11 @@ import {
   groupEntriesByShelves,
   type ShelfEntry,
 } from "./shelf-core";
-import { resolveBookDetails, type ResolvedBookDetails } from "./shelf-metadata";
+import {
+  resolveBookDetails,
+  resolveQuickCoverUrl,
+  type ResolvedBookDetails,
+} from "./shelf-metadata";
 import { ManageShelvesModal, NewShelfModal, ShelfPickerModal } from "./shelf-picker-modal";
 
 export const BOOKSHELF_VIEW_TYPE = "waitforit-bookshelf";
@@ -235,6 +240,25 @@ export class BookshelfView extends ItemView {
       this.query = searchInput.value;
       this.renderBody();
     });
+
+    const picker = this.contentEl.createEl("input", {
+      attr: { type: "file", accept: ".epub,.txt,.fb2", hidden: "" },
+    });
+    // Keep the picker in the rebuilt header so refreshes discard the old input.
+    controls.appendChild(picker);
+    picker.addEventListener("change", () => {
+      const file = picker.files?.[0];
+      picker.value = "";
+      if (file) {
+        void this.plugin.importBook(file.name, () => file.arrayBuffer());
+      }
+    });
+    const importBtn = controls.createEl("button", {
+      cls: "wf-bs-btn-ghost",
+      text: `+ ${t("import.pick")}`,
+      attr: { type: "button" },
+    });
+    importBtn.addEventListener("click", () => picker.click());
 
     const addBtn = controls.createEl("button", {
       cls: "wf-bs-btn-ghost",
@@ -628,11 +652,24 @@ export class BookshelfView extends ItemView {
 
   private renderCoverVisual(container: HTMLElement, entry: ShelfEntry): void {
     const cached = this.detailsCache.get(entry.bookId);
-    if (cached?.coverUrl) {
+    const coverUrl =
+      cached?.coverUrl ??
+      resolveQuickCoverUrl(this.app, entry, this.plugin.getBookRecord(entry.bookId));
+    if (coverUrl) {
+      container.classList.add("has-cover-img");
       container.createEl("img", {
         cls: "wf-bs-cover-img",
-        attr: { src: cached.coverUrl, alt: entry.title },
+        attr: { src: coverUrl, alt: entry.title },
       });
+      if (!container.classList.contains("wf-bs-insp-cover")) {
+        const obi = container.createDiv({ cls: "wf-bs-cover-obi" });
+        obi.createDiv({ cls: "wf-bs-cover-obi-title", text: entry.title });
+        const status = entry.hasHistory ? `${entry.progressPct}%` : t("shelf.unread");
+        obi.createDiv({
+          cls: "wf-bs-cover-obi-meta",
+          text: `${formatBadgeLabel(entry)} · ${status}`,
+        });
+      }
       return;
     }
 
@@ -757,6 +794,13 @@ export class BookshelfView extends ItemView {
       };
       addKv(t("shelf.categoryLabel"), shelfName);
       addKv(t("shelf.progressLabel"), `${entry.progressPct}%`);
+      const stats = this.plugin.getBookRecord(entry.bookId)?.stats;
+      const remaining = this.plugin.settings.showRemainingReadingTime
+        ? remainingReadingLabel(stats?.totalChars, stats?.lastProgressRatio ?? 0, this.plugin.getReadingCpm())
+        : null;
+      if (remaining) {
+        addKv(t("shelf.remainingReadingTime"), remaining);
+      }
       addKv(t("shelf.marksLabel"), `${entry.annotationCount} · ${entry.bookmarkCount}`);
       addKv(t("shelf.pathLabel"), entry.path, true);
 

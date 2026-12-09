@@ -1,3 +1,4 @@
+import { detectBookLanguage } from "./language";
 import type { App, EventRef, TAbstractFile, TFile, TFolder } from "obsidian";
 import {
   buildSplitResult,
@@ -27,6 +28,7 @@ export interface ChapterSection {
  * so Phase B VirtualBookSource (folder / MOC multi-file books) plugs in seamlessly.
  */
 export interface BookSource {
+  readonly language: string;
   readonly id: string;
   readonly title: string;
   readonly primaryFile: TFile | null;
@@ -54,6 +56,7 @@ export interface BookSource {
 
 /** Single-note implementation backing the standard BookReaderView. */
 export class SingleFileBookSource implements BookSource {
+  language = "und";
   private split: ChapterSplit | null = null;
   private footnotes: PreparedFootnotes | null = null;
   private bodyLineOffset = 0;
@@ -83,6 +86,7 @@ export class SingleFileBookSource implements BookSource {
     this.bodyLines = body.split("\n");
     this.footnotes = prepareFootnotes(body);
     this.split = splitChapters(this.footnotes.body, targets);
+    this.language = detectBookLanguage(this.split.chapters);
     return this.split;
   }
 
@@ -233,6 +237,7 @@ interface VirtualFileMeta {
  * body lines, and annotation writes stay mapped to their own source file.
  */
 export class VirtualBookSource implements BookSource {
+  language = "und";
   private split: ChapterSplit | null = null;
   private files: TFile[] = [];
   private chapterFile: number[] = [];
@@ -408,6 +413,7 @@ export class VirtualBookSource implements BookSource {
     this.chapterSections = chapterSections;
     this.meta = meta;
     this.split = buildSplitResult(chapters, toc);
+    this.language = detectBookLanguage(this.split.chapters);
     return this.split;
   }
 

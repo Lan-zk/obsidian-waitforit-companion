@@ -1,3 +1,4 @@
+import { RovingTabStop } from "./roving-tab-stop";
 /**
  * Shared annotation UI & DOM selection helpers for both BookReaderView and
  * Obsidian's built-in Reading View:
@@ -397,6 +398,7 @@ export interface AnnotationTopBarCallbacks {
 /** Collapsible top annotation brush bar shared by BookReaderView and Reading View. */
 export class AnnotationTopBar {
   private readonly barEl: HTMLDivElement;
+  private readonly roving: RovingTabStop;
   private readonly modeButtons = new Map<ReaderToolMode, HTMLButtonElement>();
   private readonly swatchButtons: Map<HighlightColor, HTMLButtonElement>;
   private readonly drawerBtn: HTMLButtonElement | null = null;
@@ -487,6 +489,7 @@ export class AnnotationTopBar {
       this.setExpanded(false, true);
     });
 
+    this.roving = new RovingTabStop(this.barEl);
     this.syncDom();
   }
 
@@ -542,6 +545,7 @@ export class AnnotationTopBar {
 
   private syncDom(): void {
     this.barEl.hidden = !this.enabled || !this.expanded;
+    this.roving.ensure();
     this.hostEl.classList.toggle("wf-pen-active", this.enabled && this.mode !== "browse");
     for (const [m, btn] of this.modeButtons.entries()) {
       const active = m === this.mode;

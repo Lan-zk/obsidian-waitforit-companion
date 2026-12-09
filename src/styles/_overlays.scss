@@ -441,7 +441,9 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="m
   right: max(1rem, calc((100% - var(--wf-stage-width, 100%)) / 2));
   bottom: calc(var(--wf-book-status-height, 36px) + env(safe-area-inset-bottom, 0px) + 10px);
   z-index: 28;
-  width: min(300px, calc(100% - 24px));
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - var(--wf-book-status-height, 36px) - env(safe-area-inset-bottom, 0px) - 20px);
+  overflow-y: auto;
   background-color: var(--wf-paper, var(--modal-background, var(--background-primary, #faf9f6)));
   color: var(--text-normal);
   border: 1px solid var(--background-modifier-border);
@@ -563,6 +565,25 @@ button.wf-reader-aa-opt.wf-reader-aa-toggle {
   min-width: 44px;
 }
 
+select.wf-reader-aa-select {
+  height: 26px;
+  min-width: 78px;
+  padding: 0 22px 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 0.78rem;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+select.wf-reader-aa-select:hover {
+  background-color: var(--background-modifier-hover, rgb(0 0 0 / 0.04));
+  box-shadow: none;
+}
+
 /* T-16 Paper & Ink Lightbox for images and Mermaid diagrams */
 .wf-reader-content :is(img:not(.emoji), .mermaid svg),
 :where(.markdown-reading-view) :is(img:not(.emoji), .mermaid svg) {
@@ -602,7 +623,7 @@ button.wf-reader-aa-opt.wf-reader-aa-toggle {
   background-color: var(--wf-paper, var(--background-primary, #faf9f6));
 }
 
-:is(.wf-reader-overlay-close, .wf-reader-aa-opt, .wf-lightbox-btn):focus-visible {
+:is(.wf-reader-overlay-close, .wf-reader-aa-opt, .wf-reader-aa-select, .wf-lightbox-btn):focus-visible {
   outline: 1.5px solid var(--wf-ink, var(--text-normal));
   outline-offset: 2px;
 }

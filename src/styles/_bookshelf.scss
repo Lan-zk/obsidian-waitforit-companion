@@ -858,6 +858,49 @@
   display: block;
 }
 
+.wf-bs-cover-obi {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 7px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: rgb(var(--wf-veil-rgb, 250 249 246) / 0.92);
+  border-top: 1px solid var(--wf-bs-hairline);
+  backdrop-filter: blur(4px);
+  color: var(--wf-ink, var(--text-normal));
+  text-align: start;
+}
+
+.wf-bs-cover-obi-title {
+  font-family: var(--wf-font-prose, var(--font-text-theme, serif));
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wf-bs-cover-obi-meta {
+  font-family: var(--wf-font-ui, var(--font-interface-theme, sans-serif));
+  font-size: 0.62rem;
+  letter-spacing: 0.03em;
+  color: var(--wf-muted-ink, var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.e-ink .wf-bs-cover-obi {
+  background-color: var(--wf-paper, var(--background-primary));
+  backdrop-filter: none;
+  border-top-color: var(--wf-ink, var(--text-normal));
+}
+
 .wf-bs-typo-cover {
   width: 100%;
   height: 100%;

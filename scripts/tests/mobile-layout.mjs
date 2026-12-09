@@ -56,9 +56,10 @@ export async function runMobileLayoutSuite(openPage) {
       const center = document.createElement("div");
       center.className = "wf-reader-status-center";
       center.innerHTML = "<span class='wf-reader-meta-label'>Section</span><span class='wf-reader-remaining'>≈ 4 min left</span>";
-      status.appendChild(group);
-      status.appendChild(center);
-      status.appendChild(actions);
+      const controls = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      controls.className = "wf-reader-status-controls";
+      controls.append(group, center, actions);
+      status.appendChild(controls);
 
       const drawer = document.createElement("div");
       drawer.className = "wf-anno-drawer";

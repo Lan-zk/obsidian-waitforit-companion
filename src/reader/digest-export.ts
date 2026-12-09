@@ -231,6 +231,9 @@ export async function exportBookDigest(
   return persistDigest(app, book.title, markdown, digestFolder);
 }
 
+// Include destination lookup and creation in the queue so a second save sees the first file.
+let excerptWriteQueue = Promise.resolve();
+
 /** Saves an arbitrary selected passage as a cited blockquote excerpt into the source book's digest note. */
 export async function saveSelectionAsExcerpt(
   app: App,
@@ -239,78 +242,60 @@ export async function saveSelectionAsExcerpt(
   selectedText: string,
   heading?: string | null
 ): Promise<TFile | null> {
-  const clean = selectedText.trim();
-  if (!clean) return null;
+  const excerpt = selectedText.trim();
+  if (!excerpt) {
+    return null;
+  }
 
-  const digestTitle = `${file.basename} — ${t("anno.digestTitleSuffix")}`;
   const targetPath = normalizePath(resolveDigestTargetPath(digestFolder, file.basename));
-  const existing = app.vault.getAbstractFileByPath(targetPath);
-
-  if (!(existing instanceof TFile)) {
-    const safePath = existing
-      ? normalizePath(nextAvailableCopyPath(targetPath, (p) => app.vault.getAbstractFileByPath(p) !== null))
-      : targetPath;
-    await ensureParentFolder(app, safePath);
-    const content = appendSelectionExcerptDocument(null, {
-      excerpt: clean,
-      title: digestTitle,
-      sourcePath: file.path,
-      heading,
-      excerptSectionLabel: t("anno.digestExcerptsHeading"),
-    });
-    const created = await app.vault.create(safePath, content);
-    new Notice(t("anno.excerptSavedNotice", { path: created.path }));
-    return created;
-  }
-
-  const existingRaw = await app.vault.read(existing);
-  const mode = classifyDigestConflict(existingRaw);
-  if (mode === "foreign-conflict") {
-    const copyPath = normalizePath(
-      nextAvailableCopyPath(targetPath, (p) => app.vault.getAbstractFileByPath(p) !== null)
-    );
-    const dotIdx = targetPath.lastIndexOf(".");
-    const stemPart = dotIdx >= 0 ? targetPath.slice(0, dotIdx) : targetPath;
-    const extPart = dotIdx >= 0 ? targetPath.slice(dotIdx) : "";
-    for (let n = 2; n <= 50; n++) {
-      const candidate = normalizePath(`${stemPart} (${n})${extPart}`);
-      const candidateFile = app.vault.getAbstractFileByPath(candidate);
-      if (!(candidateFile instanceof TFile)) break;
-      const candRaw = await app.vault.read(candidateFile);
-      if (classifyDigestConflict(candRaw) === "waitforit-existing") {
-        const next = appendSelectionExcerptDocument(candRaw, {
-          excerpt: clean,
-          title: digestTitle,
-          sourcePath: file.path,
-          heading,
-          excerptSectionLabel: t("anno.digestExcerptsHeading"),
-        });
-        await app.vault.modify(candidateFile, next);
-        new Notice(t("anno.excerptSavedNotice", { path: candidateFile.path }));
-        return candidateFile;
-      }
-    }
-    await ensureParentFolder(app, copyPath);
-    const content = appendSelectionExcerptDocument(null, {
-      excerpt: clean,
-      title: digestTitle,
-      sourcePath: file.path,
-      heading,
-      excerptSectionLabel: t("anno.digestExcerptsHeading"),
-    });
-    const created = await app.vault.create(copyPath, content);
-    new Notice(t("anno.excerptSavedNotice", { path: created.path }));
-    return created;
-  }
-
-  const next = appendSelectionExcerptDocument(existingRaw, {
-    excerpt: clean,
-    title: digestTitle,
+  const params = {
+    excerpt,
+    title: `${file.basename} — ${t("anno.digestTitleSuffix")}`,
     sourcePath: file.path,
     heading,
     excerptSectionLabel: t("anno.digestExcerptsHeading"),
+  };
+
+  const operation = excerptWriteQueue.then(async () => {
+    const { vault } = app;
+    const existing = vault.getAbstractFileByPath(targetPath);
+    let destination: TFile | null = null;
+
+    if (existing instanceof TFile && classifyDigestConflict(await vault.read(existing)) === "waitforit-existing") {
+      destination = existing;
+    } else if (existing) {
+      const stem = targetPath.slice(0, -3);
+      for (let n = 2; ; n++) {
+        const candidate = vault.getAbstractFileByPath(`${stem} (${n}).md`);
+        if (!candidate) {
+          break;
+        }
+        if (candidate instanceof TFile && classifyDigestConflict(await vault.read(candidate)) === "waitforit-existing") {
+          destination = candidate;
+          break;
+        }
+      }
+    }
+
+    if (destination) {
+      await vault.process(destination, (current) => {
+        // Recheck ownership against the content being modified in case it changed after lookup.
+        if (classifyDigestConflict(current) !== "waitforit-existing") {
+          throw new Error("Excerpt destination is no longer a Waitforit digest");
+        }
+        return appendSelectionExcerptDocument(current, params);
+      });
+    } else {
+      const path = nextAvailableCopyPath(targetPath, (p) => vault.getAbstractFileByPath(p) !== null);
+      await ensureParentFolder(app, path);
+      destination = await vault.create(path, appendSelectionExcerptDocument(null, params));
+    }
+
+    new Notice(t("anno.excerptSavedNotice", { path: destination.path }));
+    return destination;
   });
-  await app.vault.modify(existing, next);
-  new Notice(t("anno.excerptSavedNotice", { path: existing.path }));
-  return existing;
+
+  // A failed write still rejects its caller, while later saves can continue.
+  excerptWriteQueue = operation.then(() => {}, () => {});
+  return operation;
 }

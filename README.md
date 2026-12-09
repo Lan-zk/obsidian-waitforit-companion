@@ -96,18 +96,24 @@ Companion never overrides Waitforit's own voice unless you explicitly pick a non
 | `ArrowLeft` / `PageUp` / `Shift+Space` / `a` | Previous page |
 | `t` | Toggle full Table of Contents modal |
 | `Mod+F` | Search across chapters |
-| `Alt+ArrowLeft` / `Alt+ArrowRight` | Navigate internal-link reading history |
-| `Home` / `End` | Jump to first / last page |
+| `Backspace` / `Alt+ArrowLeft` | Go back in reading history |
+| `Alt+ArrowRight` | Go forward in reading history |
+| `Mod+=` / `Mod+-` | Increase / decrease font size |
+| `Mod+B` | Toggle a bookmark on the current page |
+| `Home` / `End` | Jump to the first / last page of the book |
 | `Escape` | Close active overlay or return to note |
 
 ## Settings Overview
 
-All options are grouped in **Settings → Waitforit Companion** with full Obsidian settings-search support:
-- **Meadow Landscape**: Enable backdrop, frame-rate cap (`24 fps` / `12 fps`), grass density, wind strength.
-- **Reading & Sidenotes**: Scroll edge fade, automatic `[^1]` Tufte sidenotes, hide floated bottom footnotes.
-- **Typography**: Independent Latin, CJK prose, and marginalia/italic font presets with custom local stack detection.
-- **Book Reading**: Page mode (`Auto` / `Always one page` / `Always two pages`), font scale, page-turn animation toggle, page-turn style (`Realistic page curl` / `Paper cover slide`).
-- **Markdown Outline & Annotations**: Left-edge heading rail toggle, reading & book annotations toggle.
+Find these options under **Settings → Waitforit Companion**. Obsidian's settings search can find them by name.
+
+- **Meadow landscape** — Backdrop, frame-rate cap (24 or 12 fps), grass density, wind strength, and scroll edge fade.
+- **Typography** — Separate Latin, Chinese prose, and marginalia font presets, with custom font stacks and local availability checks.
+- **Reading and sidenotes** — Automatic Tufte sidenotes and an option to hide the original footnotes after they move to the margin.
+- **Book reader** — Automatic, single-page, or two-page layout, font scale, page-turn animation and style, and remaining reading time in the status bar.
+- **Bookshelf** — Default, cover, or spine layout, with light wood, dark wood, or minimal styling. Set an optional reading folder to include its notes on the bookshelf.
+- **Table of contents and annotations** — Place the heading rail on the left or right, or hide it. Enable annotations and choose where to save digests and excerpts.
+- **Writing** — Typewriter scrolling and paragraph focus in the editor.
 
 ## Installation
 
@@ -128,7 +134,7 @@ All options are grouped in **Settings → Waitforit Companion** with full Obsidi
 npm install
 npm test           # lint + lint:self-test + tsc + esbuild + unit tests + headless WebGL2 tests
 npm run build      # Type-check, build main.js, and sync artifacts to ../obsidian-waitforit-theme/test-vault
-npm run release 0.3.1  # Stage main.js, manifest.json, styles.css, and SHA256SUMS.txt in dist/release/
+npm run release 0.5.0  # Stage main.js, manifest.json, styles.css, and SHA256SUMS.txt in dist/release/
 ```
 
 ## Credits & License

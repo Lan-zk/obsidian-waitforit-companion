@@ -1,9 +1,10 @@
-import { Platform, TFile, type App, type Component, type EventRef, type Scope, type WorkspaceLeaf } from "obsidian";
+import { MarkdownRenderer, Platform, TFile, type App, type Component, type EventRef, type Scope, type WorkspaceLeaf } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import type { TocPosition, WaitforitCompanionSettings } from "../settings";
 import type { TextAnchor } from "./anchors";
 import type { BookSource, ChapterSection } from "./book-source";
+import { withoutEmbeds } from "./backlinks";
 import { renderFootnoteMarkdown } from "./footnotes";
 import { ReaderGestureController, createReaderScope } from "./gestures";
 import { findLightboxTarget, type PaperLightbox } from "./lightbox";
@@ -71,7 +72,7 @@ function resolveSectionFromNode(
   node?: Node | null
 ): { section: ChapterSection | null; sectionIndex: number } {
   if (!source) return { section: null, sectionIndex: 0 };
-  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  const el = node?.nodeType === 1 ? node as Element : node?.parentElement ?? null;
   const secEl = el?.closest<HTMLElement>(".wf-book-section");
   if (secEl) {
     const idxRaw = secEl.dataset.wfSection;
@@ -276,7 +277,8 @@ export interface ReaderControllerDeps {
   toggleToc: () => void;
   goHistoryBack: () => Promise<void>;
   goHistoryForward: () => Promise<void>;
-  leaveReader: () => Promise<void>;
+  escapeReader: () => void;
+  toggleReadingChrome: () => void;
   openFootnoteMarker: (m: HTMLElement) => void;
 }
 
@@ -339,13 +341,26 @@ export function createReaderControllers(deps: ReaderControllerDeps): {
     refresh: deps.refresh,
     openSearch: deps.openSearch,
     toggleToc: deps.toggleToc,
-    goTo: (p: number, instant?: boolean, skip?: boolean) => nav.goTo(p, instant, skip),
+    toggleReadingChrome: deps.toggleReadingChrome,
+    goTo: (p: number, instant?: boolean, skip?: boolean) => nav.goTo(p, instant, skip, true),
     goNext: (instant?: boolean) => nav.goNext(instant),
     goPrevious: (instant?: boolean) => nav.goPrevious(instant),
+    goToBookEdge: (edge: "start" | "end") => nav.goToBookEdge(edge),
+    adjustFontScale: (delta: number) => {
+      const current = deps.plugin.settings.bookFontScale;
+      const next = Math.max(0.7, Math.min(1.6, Math.round((current + delta) * 20) / 20));
+      if (next === current) {
+        return;
+      }
+      deps.plugin.settings.bookFontScale = next;
+      deps.refresh();
+      void deps.plugin.saveSettings();
+    },
+    toggleBookmark: () => nav.toggleCurrentBookmark(),
     stepChapter: (direction: -1 | 1) => nav.stepChapter(direction),
     goHistoryBack: deps.goHistoryBack,
     goHistoryForward: deps.goHistoryForward,
-    leaveReader: deps.leaveReader,
+    escapeReader: deps.escapeReader,
     commitInteractiveCurlPage: (p: number) => nav.commitInteractiveCurlPage(p),
     openFootnoteMarker: deps.openFootnoteMarker,
     handleInternalLinkClick: (linkEl: HTMLAnchorElement, evt: MouseEvent) => nav.handleInternalLinkClick(linkEl, evt),
@@ -374,6 +389,50 @@ export function createReaderControllers(deps: ReaderControllerDeps): {
   const gestures = new ReaderGestureController(shared);
   const scope = createReaderScope(deps.app.scope, () => deps.containerEl.doc, shared);
   return { nav, paginator, gestures, scope };
+}
+
+/** Prepares notes below the prose block containing their reference. */
+export async function renderInlineFootnotes(
+  app: App, content: HTMLElement, source: BookSource, chapterIndex: number,
+  component: Component, isStale: () => boolean, beforeInsert: () => void
+): Promise<void> {
+  const groups = new Map<Element, Set<number>>();
+  const prepared: { block: Element; note: HTMLElement }[] = [];
+  for (const marker of content.querySelectorAll<HTMLElement>(".wf-reader-fn")) {
+    if (marker.closest(".markdown-embed, .wf-reader-mentions")) continue;
+    const num = Number(marker.dataset.fn);
+    const block = marker.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6");
+    if (!block || groups.get(block)?.has(num)) continue;
+    const { section, sectionIndex } = resolveSectionFromNode(source, chapterIndex, marker);
+    const footnotes = source.getFootnotes(chapterIndex, sectionIndex);
+    const label = footnotes?.labels[num - 1];
+    const markdown = label && footnotes?.notes.get(label);
+    if (!markdown) continue;
+    const seen = groups.get(block) ?? new Set<number>();
+    seen.add(num);
+    groups.set(block, seen);
+
+    const note = content.createEl("aside", { cls: "wf-reader-inline-footnote", attr: { hidden: "" } });
+    note.createEl("sup", { text: String(num) });
+    const body = note.createDiv({ cls: "wf-reader-inline-footnote-body" });
+    await MarkdownRenderer.render(app, withoutEmbeds(markdown), body, section?.sourcePath ?? source.getSourcePath(chapterIndex), component);
+    if (isStale()) {
+      note.remove();
+      for (const item of prepared) { item.note.remove(); }
+      return;
+    }
+    prepared.push({ block, note });
+  }
+  if (prepared.length) { beforeInsert(); }
+  // Reverse insertion keeps multiple references under the same paragraph in order.
+  for (const { block, note } of prepared.reverse()) {
+    if (block.matches("li")) {
+      block.append(note);
+    } else {
+      block.after(note);
+    }
+    note.hidden = false;
+  }
 }
 
 /** Resolves and opens a footnote popover for a clicked marker. */
@@ -452,7 +511,12 @@ export function applyReaderVisualSettings(viewport: HTMLElement | null, settings
   viewport.classList.toggle("wf-no-anim", !settings.bookAnimate);
   viewport.classList.toggle("wf-style-curl", style === "curl");
   viewport.classList.toggle("wf-style-cover", style === "cover");
-  viewport.setCssProps({ "--wf-book-font-scale": String(settings.bookFontScale) });
+  viewport.classList.toggle("wf-reader-justify", settings.bookJustify);
+  viewport.setAttribute("data-wf-footnotes", settings.bookFootnoteMode);
+  viewport.setCssProps({
+    "--wf-book-font-scale": String(settings.bookFontScale),
+    "--wf-book-line-height": String(settings.bookLineHeight),
+  });
 }
 
 /** Registers workspace/vault listeners for live reload, rename, and deletion in BookReaderView. */
@@ -514,7 +578,8 @@ export async function mountReaderEndOfBookSections(params: {
   estimatedPages: number;
   isStale: () => boolean;
   onExportDigest: () => void;
-  onOpenMention: (file: TFile) => void;
+  component: Component;
+  onOpenMention: (file: TFile, line?: number) => void;
   onExitReader: () => void;
 }): Promise<void> {
   await renderEndOfBookSections({
@@ -527,6 +592,7 @@ export async function mountReaderEndOfBookSections(params: {
     onExportDigest: params.onExportDigest,
     onOpenShelf: () => params.plugin.openReadingShelf(),
     onExitReader: params.onExitReader,
+    component: params.component,
     onOpenMention: params.onOpenMention,
   });
 }

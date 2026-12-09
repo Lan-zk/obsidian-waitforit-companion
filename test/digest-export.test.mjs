@@ -127,3 +127,24 @@ test("classifyDigestConflict and nextAvailableCopyPath protect non-Waitforit not
   assert.ok(created.includes("> Quoted passage"));
   assert.ok(created.includes("[[Notes/A#Sec 1]]"));
 });
+
+test("excerpt citations use the heading at the selection start, even across a later heading", async () => {
+  const { findExcerptHeading } = await loadDigestCore();
+  const firstText = {};
+  const secondText = {};
+  const first = { textContent: " First ", contains: (node) => node === firstText, closest: () => null };
+  const second = { textContent: "Second", contains: (node) => node === secondText, closest: () => null };
+  const third = { textContent: "Third", contains: () => false, closest: () => null };
+  const root = { querySelectorAll: () => [first, second, third] };
+  const within = (startContainer, comparisons) => ({
+    startContainer,
+    comparePoint: (heading, offset) => {
+      assert.equal(offset, 0);
+      return comparisons.get(heading);
+    },
+  });
+
+  assert.equal(findExcerptHeading(root, within({}, new Map([[first, -1], [second, 0], [third, 1]]))), "First");
+  assert.equal(findExcerptHeading(root, within(secondText, new Map([[first, -1], [second, -1], [third, 0]]))), "Second");
+  assert.equal(findExcerptHeading(root, within({}, new Map([[first, 1], [second, 1], [third, 1]]))), null);
+});

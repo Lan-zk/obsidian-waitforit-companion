@@ -1,6 +1,8 @@
 import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
+import { WAITFORIT_PRESETS, isWaitforitPreset, type WaitforitPreset } from "./waitforit-presets";
 import { t } from "./i18n";
 import type WaitforitCompanionPlugin from "./main";
+import type { ImportOrganization } from "./import/paths";
 import type { HighlightColor } from "./reader/annotations";
 import {
   CJK_MARGINALIA_PRESET_KEYS,
@@ -17,6 +19,8 @@ export type ShelfViewMode = "hybrid" | "front" | "spine";
 export type ShelfMaterial = "hinoki" | "walnut" | "paper";
 
 export interface WaitforitCompanionSettings {
+  waitforitPreset: WaitforitPreset | "";
+  autoCollapsePropertiesInReadingView: boolean;
   enableMeadow: boolean;
   fpsCap: 24 | 12;
   grassDensity: number;
@@ -32,9 +36,16 @@ export interface WaitforitCompanionSettings {
   marginaliaFontCustom: string;
   bookPageMode: "auto" | "single" | "double";
   bookFontScale: number;
+  bookLineHeight: number;
+  bookMarginScale: number;
+  bookJustify: boolean;
+  bookFootnoteMode: "popover" | "inline" | "hidden";
+  autoCollapseSidebarsInReader: boolean;
   bookAnimate: boolean;
   bookPageStyle: "curl" | "cover";
   readingFolder: string;
+  importFolder: string;
+  importOrganization: ImportOrganization;
   shelfViewMode: ShelfViewMode;
   shelfMaterial: ShelfMaterial;
   showRemainingReadingTime: boolean;
@@ -49,6 +60,8 @@ export interface WaitforitCompanionSettings {
 }
 
 export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
+  waitforitPreset: "",
+  autoCollapsePropertiesInReadingView: false,
   enableMeadow: true,
   fpsCap: 24,
   grassDensity: 1.35,
@@ -63,10 +76,17 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   marginaliaFontPreset: "default",
   marginaliaFontCustom: "",
   bookPageMode: "auto",
+  bookLineHeight: 1.72,
+  bookMarginScale: 1,
+  bookJustify: false,
+  bookFootnoteMode: "popover",
+  autoCollapseSidebarsInReader: false,
   bookFontScale: 1.0,
   bookAnimate: true,
   bookPageStyle: "curl",
   readingFolder: "",
+  importFolder: "Books",
+  importOrganization: "book-folder",
   shelfViewMode: "hybrid",
   shelfMaterial: "hinoki",
   showRemainingReadingTime: true,
@@ -112,13 +132,57 @@ export class WaitforitSettingTab extends PluginSettingTab {
   }
 
   isWaitforitThemeActive(): boolean {
-    const customCss = (this.app as { customCss?: { theme?: string } }).customCss;
-    const theme = customCss?.theme;
-    return typeof theme === "string" && theme.trim().toLowerCase() === "waitforit";
+    return this.plugin.getActiveTheme().toLowerCase() === "waitforit";
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
+      {
+        type: "group",
+        heading: t("settings.groupWaitforit"),
+        items: [
+          {
+            name: t("settings.preset.name"),
+            render: (setting) => {
+              setting.addDropdown((dropdown) => {
+                dropdown.addOption("", t("settings.preset.choose"));
+                for (const preset of WAITFORIT_PRESETS) {
+                  dropdown.addOption(preset, t(`settings.preset.${preset}`));
+                }
+                dropdown.setValue(this.plugin.settings.waitforitPreset).onChange(async (value) => {
+                  if (isWaitforitPreset(value)) {
+                    dropdown.setDisabled(true);
+                    try {
+                      await this.plugin.applyWaitforitPreset(value);
+                    } finally {
+                      dropdown.setValue(this.plugin.settings.waitforitPreset).setDisabled(false);
+                      this.refreshDomState();
+                    }
+                  } else {
+                    dropdown.setValue(this.plugin.settings.waitforitPreset);
+                  }
+                });
+              });
+            },
+          },
+          {
+            name: t("cmd.exportPublishCss"),
+            desc: t("settings.exportPublishCss.desc"),
+            render: (setting) => {
+              setting.addButton((button) => {
+                button
+                  .setButtonText(t("settings.exportPublishCss.button"))
+                  .onClick(() => void this.plugin.exportPublishCss());
+              });
+            },
+          },
+          {
+            name: t("settings.autoCollapseProperties.name"),
+            desc: t("settings.autoCollapseProperties.desc"),
+            control: { type: "toggle", key: "autoCollapsePropertiesInReadingView" },
+          },
+        ],
+      },
       {
         type: "group",
         cls: "wf-theme-notice-group",
@@ -267,6 +331,10 @@ export class WaitforitSettingTab extends PluginSettingTab {
             control: { type: "slider", key: "bookFontScale", min: 0.7, max: 1.6, step: 0.05 },
           },
           {
+            name: t("settings.autoCollapseSidebarsInReader.name"),
+            control: { type: "toggle", key: "autoCollapseSidebarsInReader" },
+          },
+          {
             name: t("settings.bookAnimate.name"),
             desc: t("settings.bookAnimate.desc"),
             control: { type: "toggle", key: "bookAnimate" },
@@ -291,6 +359,28 @@ export class WaitforitSettingTab extends PluginSettingTab {
               type: "text",
               key: "readingFolder",
               placeholder: t("settings.readingFolder.placeholder"),
+            },
+          },
+          {
+            name: t("settings.importFolder.name"),
+            desc: t("settings.importFolder.desc"),
+            control: {
+              type: "text",
+              key: "importFolder",
+              placeholder: t("settings.importFolder.placeholder"),
+            },
+          },
+          {
+            name: t("settings.importOrg.name"),
+            desc: t("settings.importOrg.desc"),
+            control: {
+              type: "dropdown",
+              key: "importOrganization",
+              options: {
+                "book-folder": t("settings.importOrg.bookFolder"),
+                "author-folder": t("settings.importOrg.authorFolder"),
+                flat: t("settings.importOrg.flat"),
+              },
             },
           },
           {
@@ -411,6 +501,9 @@ export class WaitforitSettingTab extends PluginSettingTab {
     if (key === "enableMeadow" || key === "fpsCap" || key === "grassDensity" || key === "windStrength") {
       this.plugin.syncMeadow(key === "grassDensity" || key === "windStrength");
     }
+    if (key === "autoCollapsePropertiesInReadingView") {
+      this.plugin.syncReadingProperties();
+    }
     if (key === "enableScrollFade") this.plugin.syncScrollFade();
     if (key === "enableSidenotes" || key === "hideBottomFootnotesWhenFloated") {
       this.plugin.syncSidenotes();
@@ -437,6 +530,7 @@ export class WaitforitSettingTab extends PluginSettingTab {
     if (key === "enableReadingAnnotations") {
       this.plugin.syncReadingAnnotations();
     }
+    if (key === "autoCollapseSidebarsInReader") this.plugin.syncReaderSidebars();
     if (key.startsWith("book") || key === "showRemainingReadingTime") this.plugin.syncBookReader();
     if (key === "shelfViewMode" || key === "shelfMaterial" || key === "readingFolder") {
       this.plugin.refreshBookshelfViews();

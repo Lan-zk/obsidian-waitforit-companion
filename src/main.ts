@@ -1,5 +1,9 @@
+import { applySidebarState, type SidebarState } from "./reader/immersive";
+import { updateReadingCpm } from "./reader/reading-pace";
+import { MENTION_HOVER_SOURCE } from "./reader/backlinks";
 import type { EditorView } from "@codemirror/view";
-import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, TFolder } from "obsidian";
+import { getLanguage, MarkdownView, Modal, Notice, Platform, Plugin, TFile, TFolder } from "obsidian";
+import { importIntoVault, isBookExtension } from "./import/vault-import";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
@@ -17,6 +21,7 @@ import { SidenoteManager } from "./reader/sidenotes";
 import { BookReaderView, BOOK_READER_VIEW_TYPE } from "./reader/view";
 import { adaptiveChapterTargets } from "./reader/chapters";
 import { SingleFileBookSource, VirtualBookSource, type BookSource } from "./reader/book-source";
+import { findExcerptHeading } from "./reader/digest-core";
 import { exportAnnotationsDigest, saveSelectionAsExcerpt } from "./reader/digest-export";
 import { findLightboxTarget, PaperLightbox } from "./reader/lightbox";
 import { BookshelfView, BOOKSHELF_VIEW_TYPE } from "./reader/bookshelf-view";
@@ -51,6 +56,9 @@ import {
   type SavedReadingPosition,
   type ShelfCategory,
 } from "./storage";
+import { PropertiesCollapser } from "./reader/properties-collapser";
+import { companionPresetSettings, hasLiveStyleSettings, PresetFallback, presetValues, writeStyleSettingsPreset, type WaitforitPreset } from "./waitforit-presets";
+import { PUBLISH_CSS_PATH, readCombinedPublishCss, writeCombinedPublishCss } from "./export/publish-css";
 import { applyTypographyToBody, clearTypographyFromBody } from "./typography";
 
 export type { BookmarkEntry, BookId, BookIdKind, BookRecord, BookStats, SavedReadingPosition };
@@ -59,6 +67,9 @@ const POSITION_SAVE_DEBOUNCE_MS = 1000;
 
 export default class WaitforitCompanionPlugin extends Plugin {
   settings: WaitforitCompanionSettings = { ...DEFAULT_SETTINGS };
+  private readonly propertiesCollapser = new PropertiesCollapser();
+  private readonly presetFallback = new PresetFallback();
+  private presetQueue: Promise<void> = Promise.resolve();
   private meadow: MeadowEngine | null = null;
   private sidenotes: SidenoteManager | null = null;
   private scrollFade: ScrollFadeController | null = null;
@@ -68,12 +79,22 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private marginaliaReference: MarginaliaReference | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly injectedAnnotationActions = new WeakMap<MarkdownView, HTMLElement>();
+  private readonly injectedTypewriterActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly actionElements = new Set<HTMLElement>();
   private layoutRate = 0;
   private persistedLayoutRate = 0;
   private bookRecords: Record<string, BookRecord> = {};
   private shelves: ShelfCategory[] = [];
+  private bookImportQueue: Promise<void> = Promise.resolve();
   private positionSaveTimer: number | null = null;
+
+  private readingCpm?: number;
+  private sidebarPrev?: SidebarState;
+  private focusMode = false;
+  private readonly focusBodies = new WeakSet<HTMLElement>();
+  private sidebarLayoutReady = false;
+  private focusChromeShown = false;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   async onload(): Promise<void> {
     setLanguageProvider(() => (typeof getLanguage === "function" ? getLanguage() : null));
@@ -81,13 +102,16 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.syncTypography();
 
     this.addSettingTab(new WaitforitSettingTab(this.app, this));
+    this.addCommand({
+      id: "export-combined-publish-css",
+      name: t("cmd.exportPublishCss"),
+      callback: () => void this.exportPublishCss(),
+    });
 
     this.addCommand({
       id: "toggle-focus-mode",
       name: t("cmd.toggleFocus"),
-      callback: () => {
-        document.body.classList.toggle("wf-focus-mode");
-      },
+      callback: () => this.setFocusMode(!this.focusMode),
     });
 
     this.addCommand({
@@ -143,6 +167,12 @@ export default class WaitforitCompanionPlugin extends Plugin {
         if (win?.document) bindLightboxDoc(win.document);
       })
     );
+    this.registerMarkdownPostProcessor((el) => {
+      const preview = el.closest(".markdown-reading-view");
+      if (preview?.getClientRects().length && this.settings.autoCollapsePropertiesInReadingView) {
+        this.propertiesCollapser.collapse(preview);
+      }
+    });
     this.registerMarkdownPostProcessor((el, ctx) => {
       if (!this.sidenotes) return;
       void this.sidenotes.process(el, ctx);
@@ -166,8 +196,15 @@ export default class WaitforitCompanionPlugin extends Plugin {
         }
       })
     );
+    this.registerEvent(this.app.workspace.on("window-open", (_workspaceWindow, win) => {
+      this.syncFocusBody(win.document.body);
+      this.syncPresetFallback(win.document.body);
+    }));
     this.app.workspace.onLayoutReady(() => {
+      this.restoreReaderSidebars();
       this.runBookRecordsGc();
+      this.syncReadingProperties();
+      this.forEachWorkspaceBody((body) => this.syncPresetFallback(body));
     });
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
@@ -178,6 +215,10 @@ export default class WaitforitCompanionPlugin extends Plugin {
     );
 
     this.marginaliaReference = new MarginaliaReference(this.app);
+    this.registerHoverLinkSource(MENTION_HOVER_SOURCE, {
+      display: t("reader.linkedMentions"),
+      defaultMod: true,
+    });
     this.registerView(BOOK_READER_VIEW_TYPE, (leaf) => new BookReaderView(leaf, this));
     this.registerView(BOOKSHELF_VIEW_TYPE, (leaf) => new BookshelfView(leaf, this));
 
@@ -321,38 +362,32 @@ export default class WaitforitCompanionPlugin extends Plugin {
       name: t("cmd.saveExcerpt"),
       checkCallback: (checking: boolean) => {
         const readerView = this.app.workspace.getActiveViewOfType(BookReaderView);
-        if (readerView) {
-          const file = readerView.getActiveFile();
-          if (!file) return false;
-          if (!checking) {
-            const text = readerView.getSelectedText().trim();
-            if (!text) {
-              new Notice(t("anno.excerptEmptyNotice"));
-            } else {
-              void saveSelectionAsExcerpt(
-                this.app,
-                file,
-                this.settings.digestFolder,
-                text,
-                readerView.getCurrentSectionTitle()
-              );
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const file = readerView ? readerView.getActiveFile() : markdownView?.file;
+        if (!file || checking) {
+          return Boolean(file);
+        }
+
+        let excerpt = readerView?.getExcerptSelection() ?? null;
+        if (!readerView && markdownView) {
+          if (markdownView.getMode() === "source") {
+            excerpt = { file, text: markdownView.editor.getSelection().trim(), heading: null };
+          } else {
+            const root = markdownView.containerEl.querySelector<HTMLElement>(".markdown-preview-view");
+            const selection = markdownView.containerEl.win.getSelection();
+            const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+            if (root && range && root.contains(range.commonAncestorContainer)) {
+              excerpt = { file, text: selection?.toString().trim() ?? "", heading: findExcerptHeading(root, range) };
             }
           }
+        }
+        if (!excerpt?.text) {
+          new Notice(t("anno.excerptEmptyNotice"));
           return true;
         }
-        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
-        const file = markdownView?.file;
-        if (!file) return false;
-        if (!checking) {
-          const editorSel = markdownView.getMode() === "source" ? markdownView.editor?.getSelection() ?? "" : "";
-          const domSel = markdownView.containerEl.win.getSelection()?.toString() ?? "";
-          const text = (editorSel || domSel).trim();
-          if (!text) {
-            new Notice(t("anno.excerptEmptyNotice"));
-            return true;
-          }
-          void saveSelectionAsExcerpt(this.app, file, this.settings.digestFolder, text, null);
-        }
+
+        void saveSelectionAsExcerpt(this.app, excerpt.file, this.settings.digestFolder, excerpt.text, excerpt.heading)
+          .catch(() => new Notice(t("anno.excerptSaveFailed")));
         return true;
       },
     });
@@ -500,6 +535,16 @@ export default class WaitforitCompanionPlugin extends Plugin {
         }
         if (!(abstractFile instanceof TFile)) return;
         const ext = abstractFile.extension.toLowerCase();
+        if (isBookExtension(ext)) {
+          menu.addItem((item) => {
+            item
+              .setTitle(t("import.convert"))
+              .setIcon("file-input")
+              .onClick(() => {
+                void this.importBook(abstractFile.name, () => this.app.vault.readBinary(abstractFile));
+              });
+          });
+        }
         if (ext === "md") {
           menu.addItem((item) => {
             item
@@ -554,6 +599,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
+        this.syncReadingProperties();
         this.scrollFade?.scheduleRefreshAll();
         this.syncMarkdownHeaderActions();
         this.syncActiveReaderBodyClass();
@@ -581,6 +627,10 @@ export default class WaitforitCompanionPlugin extends Plugin {
         this.meadow?.refreshTheme(false);
         this.scrollFade?.scheduleRefreshAll();
         this.syncTypography();
+        this.forEachWorkspaceBody((body) => {
+          this.syncPresetFallback(body);
+          this.syncFocusBody(body);
+        });
       })
     );
   }
@@ -610,10 +660,23 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.actionElements.clear();
     this.sidenotes?.clear();
     this.sidenotes = null;
+    this.propertiesCollapser.restore(this.markdownViewRoots());
+    this.forEachWorkspaceBody((body) => {
+      this.presetFallback.apply(body, "");
+      if (this.focusBodies.has(body)) {
+        body.classList.remove("wf-focus-mode");
+      }
+      body.classList.remove("wf-focus-chrome-shown");
+    });
+    this.focusMode = false;
+    this.sidebarLayoutReady = false;
+    if (this.sidebarPrev) {
+      const { leftSplit, rightSplit } = this.app.workspace;
+      applySidebarState(leftSplit, rightSplit, this.sidebarPrev);
+    }
     clearTypographyFromBody(document.body);
     setLanguageProvider(null);
     document.body.classList.remove(
-      "wf-focus-mode",
       "wf-scroll-fade",
       "wf-sidenotes-active",
       "wf-sidenotes-hide-floated",
@@ -625,9 +688,98 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
   private syncActiveReaderBodyClass(): void {
     const isReader = this.app.workspace.getActiveViewOfType(BookReaderView) !== null;
+    this.syncReaderSidebars();
     this.forEachWorkspaceBody((body) => {
       body.classList.toggle("wf-reader-active", isReader);
+      this.syncFocusBody(body);
     });
+  }
+
+  private markdownViewRoots(readingOnly = false): HTMLElement[] {
+    return this.app.workspace.getLeavesOfType("markdown").flatMap(({ view }) =>
+      view instanceof MarkdownView && (!readingOnly || view.getMode() === "preview")
+        ? [view.containerEl] : []
+    );
+  }
+
+  syncReadingProperties(): void {
+    if (this.settings.autoCollapsePropertiesInReadingView) {
+      for (const root of this.markdownViewRoots(true)) {
+        this.propertiesCollapser.collapse(root);
+      }
+    } else {
+      this.propertiesCollapser.restore(this.markdownViewRoots());
+    }
+  }
+
+  getActiveTheme(): string {
+    return (this.app as { customCss?: { theme?: string } }).customCss?.theme?.trim() ?? "";
+  }
+
+  applyWaitforitPreset(preset: WaitforitPreset): Promise<void> {
+    this.presetQueue = this.presetQueue.then(async () => {
+      try {
+        // Release fallback classes before the live manager takes ownership of its classes.
+        if (hasLiveStyleSettings(this.app)) {
+          this.forEachWorkspaceBody((body) => {
+            this.presetFallback.apply(body, "");
+            if (this.focusBodies.delete(body)) {
+              body.classList.remove("wf-focus-mode");
+            }
+          });
+        }
+        await writeStyleSettingsPreset(this.app, preset);
+        Object.assign(this.settings, companionPresetSettings(preset), { waitforitPreset: preset });
+        await this.saveSettings();
+        this.forEachWorkspaceBody((body) => {
+          this.syncPresetFallback(body);
+          this.syncFocusBody(body);
+        });
+        this.syncTypography();
+        this.syncBookReader();
+        new Notice(t("settings.presetApplied"));
+      } catch {
+        new Notice(t("settings.presetFailed"));
+      }
+    });
+    return this.presetQueue;
+  }
+
+  private syncPresetFallback(body: HTMLElement): void {
+    this.presetFallback.apply(body, hasLiveStyleSettings(this.app) ? "" : this.settings.waitforitPreset);
+  }
+
+  async exportPublishCss(): Promise<void> {
+    const { vault } = this.app;
+    try {
+      const css = await readCombinedPublishCss(vault, this.getActiveTheme());
+      const save = async () => {
+        await writeCombinedPublishCss(vault, css);
+        new Notice(t("settings.publishExported"));
+      };
+      if (await vault.adapter.exists(PUBLISH_CSS_PATH)) {
+        if (await vault.adapter.read(PUBLISH_CSS_PATH) === css) {
+          new Notice(t("settings.publishExported"));
+          return;
+        }
+        const modal = new Modal(this.app);
+        modal.setTitle(t("settings.publishReplace"));
+        modal.contentEl.createEl("p", { text: t("settings.publishReplace.desc") });
+        const buttons = modal.contentEl.createDiv({ cls: "modal-button-container" });
+        buttons.createEl("button", { text: t("common.cancel"), attr: { type: "button" } })
+          .addEventListener("click", () => modal.close());
+        buttons.createEl("button", { cls: "mod-warning", text: t("settings.publishReplaceButton"), attr: { type: "button" } })
+          .addEventListener("click", () => {
+            modal.close();
+            void save().catch(() => new Notice(t("settings.publishFailed")));
+          });
+        modal.open();
+      } else {
+        await save();
+      }
+    } catch {
+      new Notice(t("settings.publishFailed"));
+    }
   }
 
   syncTypography(): void {
@@ -691,13 +843,29 @@ export default class WaitforitCompanionPlugin extends Plugin {
         this.actionElements.add(annBtn);
       }
 
+      let twBtn = this.injectedTypewriterActions.get(view);
+      if (!twBtn || !twBtn.isConnected) {
+        twBtn = view.addAction("keyboard", t("action.toggleTypewriter"), () => {
+          this.settings.typewriterMode = !this.settings.typewriterMode;
+          void this.saveSettings().then(() => {
+            this.syncWritingModes();
+          });
+        });
+        twBtn.classList.add("wf-typewriter-action");
+        this.injectedTypewriterActions.set(view, twBtn);
+        this.actionElements.add(twBtn);
+      }
+
       const actionsContainer = bookBtn.parentElement;
       if (actionsContainer) {
         if (actionsContainer.firstElementChild !== bookBtn) {
           actionsContainer.prepend(bookBtn);
         }
-        if (bookBtn.nextElementSibling !== annBtn) {
-          bookBtn.after(annBtn);
+        if (bookBtn.nextElementSibling !== twBtn) {
+          bookBtn.after(twBtn);
+        }
+        if (twBtn.nextElementSibling !== annBtn) {
+          twBtn.after(annBtn);
         }
       }
 
@@ -706,6 +874,10 @@ export default class WaitforitCompanionPlugin extends Plugin {
       const activeAnn = showAnn && (this.readingAnnotations?.isToolbarActive(view) ?? false);
       annBtn.classList.toggle("is-active", activeAnn);
       annBtn.setAttribute("aria-pressed", activeAnn ? "true" : "false");
+
+      const activeTw = this.settings.typewriterMode;
+      twBtn.classList.toggle("is-active", activeTw);
+      twBtn.setAttribute("aria-pressed", activeTw ? "true" : "false");
     }
   }
 
@@ -720,13 +892,13 @@ export default class WaitforitCompanionPlugin extends Plugin {
       seen.add(document.body);
       fn(document.body);
     }
-    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+    this.app.workspace.iterateAllLeaves((leaf) => {
       const body = leaf.view.containerEl.ownerDocument.body;
       if (body && !seen.has(body)) {
         seen.add(body);
         fn(body);
       }
-    }
+    });
   }
 
   syncSidenotes(): void {
@@ -746,6 +918,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
       body.classList.toggle("wf-typewriter-mode", this.settings.typewriterMode);
       body.classList.toggle("wf-para-focus", this.settings.paragraphFocus);
     });
+    this.syncMarkdownHeaderActions();
     this.syncLpFootnotes();
   }
 
@@ -761,6 +934,82 @@ export default class WaitforitCompanionPlugin extends Plugin {
           cm.dispatch({ effects: wfRefreshEditorDecorations.of() });
         }
       }
+    }
+  }
+
+  isFocusMode(): boolean {
+    return this.focusMode;
+  }
+
+  setFocusMode(active: boolean): void {
+    this.focusMode = active;
+    this.focusChromeShown = false;
+    this.syncReaderSidebars();
+    this.forEachWorkspaceBody((body) => this.syncFocusBody(body));
+  }
+
+  toggleFocusChrome(): void {
+    this.focusChromeShown = !this.focusChromeShown;
+    this.forEachWorkspaceBody((body) => this.syncFocusBody(body));
+  }
+
+  syncFocusBody(body: HTMLElement): void {
+    const preset = this.settings.waitforitPreset;
+    const fallbackFocus = preset && !hasLiveStyleSettings(this.app) && presetValues(preset)["wf-focus-mode"];
+    if (this.focusMode || fallbackFocus) {
+      if (!body.classList.contains("wf-focus-mode")) {
+        body.classList.add("wf-focus-mode");
+        this.focusBodies.add(body);
+      }
+    } else if (this.focusBodies.delete(body)) {
+      body.classList.remove("wf-focus-mode");
+    }
+    body.classList.toggle("wf-focus-chrome-shown", this.focusMode && this.focusChromeShown);
+  }
+
+  syncReaderSidebars(): void {
+    if (!this.sidebarLayoutReady) return;
+    const shouldCollapse = this.focusMode || (this.settings.autoCollapseSidebarsInReader &&
+      this.app.workspace.getActiveViewOfType(BookReaderView) !== null);
+    if (!shouldCollapse) {
+      this.restoreReaderSidebars();
+      return;
+    }
+    if (this.sidebarPrev) return;
+
+    const { leftSplit, rightSplit } = this.app.workspace;
+    const snapshot = { left: leftSplit.collapsed, right: rightSplit.collapsed };
+    this.sidebarPrev = snapshot;
+    // Write the recovery snapshot before changing Obsidian's workspace state.
+    void this.saveSettings().then(() => {
+      if (this.sidebarLayoutReady && this.sidebarPrev === snapshot) {
+        applySidebarState(leftSplit, rightSplit, { left: true, right: true });
+      }
+    }).catch(() => {
+      if (this.sidebarPrev === snapshot) {
+        this.sidebarPrev = undefined;
+      }
+    });
+  }
+
+  private restoreReaderSidebars(): void {
+    const previous = this.sidebarPrev;
+    if (!previous) return;
+    const { leftSplit, rightSplit } = this.app.workspace;
+    this.sidebarPrev = undefined;
+    applySidebarState(leftSplit, rightSplit, previous);
+    this.schedulePersistedSave(true);
+  }
+
+  getReadingCpm(): number | undefined {
+    return this.readingCpm;
+  }
+
+  noteReadingSpeed(chars: number, ms: number): void {
+    const next = updateReadingCpm(this.readingCpm, chars, ms);
+    if (next !== this.readingCpm) {
+      this.readingCpm = next;
+      this.schedulePersistedSave();
     }
   }
 
@@ -931,6 +1180,47 @@ export default class WaitforitCompanionPlugin extends Plugin {
     this.refreshBookshelfViews();
   }
 
+  importBook(name: string, read: () => Promise<ArrayBuffer>): Promise<void> {
+    // Serialize imports so both entry points reserve and write paths in the same order.
+    const job = this.bookImportQueue.then(async () => {
+      let imported: Awaited<ReturnType<typeof importIntoVault>>;
+      try {
+        imported = await importIntoVault(
+          this.app.vault,
+          this.settings.importFolder,
+          name,
+          await read(),
+          { organization: this.settings.importOrganization }
+        );
+      } catch {
+        new Notice(t("import.failed", { name }));
+        return;
+      }
+
+      const { file, title } = imported;
+      try {
+        await this.addBookToShelf(`file:${file.path}`, title);
+      } catch {
+        new Notice(t("import.shelfFailed"));
+        this.refreshBookshelfViews();
+      }
+      const modal = new Modal(this.app);
+      modal.setTitle(t("import.done"));
+      modal.contentEl.createEl("p", { text: file.path });
+      const buttons = modal.contentEl.createDiv({ cls: "modal-button-container" });
+      const open = buttons.createEl("button", { cls: "mod-cta", text: t("shelf.openInReader"), attr: { type: "button" } });
+      open.addEventListener("click", () => {
+        modal.close();
+        void this.openBookReader(file).catch(() => new Notice(t("import.openFailed")));
+      });
+      modal.open();
+    });
+    this.bookImportQueue = job.catch(() => {
+      new Notice(t("import.openFailed"));
+    });
+    return this.bookImportQueue;
+  }
+
   refreshBookshelfViews(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(BOOKSHELF_VIEW_TYPE)) {
       if (leaf.view instanceof BookshelfView) leaf.view.refresh();
@@ -1091,6 +1381,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.layoutRate = data.layoutRate;
       this.persistedLayoutRate = data.layoutRate;
     }
+    this.readingCpm = data.readingCpm;
+    this.sidebarPrev = data.sidebarPrev;
     this.bookRecords = data.books;
     this.shelves = data.shelves ?? [];
     if (migrated) {
@@ -1101,11 +1393,15 @@ export default class WaitforitCompanionPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     const payload: PersistedPluginDataV2 = {
       schemaVersion: 2,
-      settings: this.settings,
+      settings: { ...this.settings },
+      ...(this.readingCpm === undefined ? {} : { readingCpm: this.readingCpm }),
+      ...(this.sidebarPrev ? { sidebarPrev: this.sidebarPrev } : {}),
       ...(this.layoutRate > 0 ? { layoutRate: this.layoutRate } : {}),
       ...(this.shelves.length > 0 ? { shelves: this.shelves } : {}),
       books: this.bookRecords,
     };
-    await this.saveData(payload);
+    const save = this.saveQueue.then(() => this.saveData(payload));
+    this.saveQueue = save.catch(() => undefined);
+    await save;
   }
 }

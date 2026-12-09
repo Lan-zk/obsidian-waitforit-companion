@@ -24,13 +24,38 @@ export interface ResolvedBookDetails {
 const SIBLING_IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp"] as const;
 
 function stripMarkdownProse(raw: string, maxChars = 120): string {
-  const withoutFm = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const withoutFm = raw
+    .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "");
   const lines = withoutFm
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith("#") && !l.startsWith(">") && !l.startsWith("```") && !l.startsWith("---"));
+    .filter((l) => {
+      if (!l) return false;
+      if (
+        l.startsWith("#") ||
+        l.startsWith(">") ||
+        l.startsWith("```") ||
+        l.startsWith("---") ||
+        l.startsWith("***") ||
+        l.startsWith("___") ||
+        /^[-*+]\s+/.test(l) ||
+        /^\d+[.)]\s+/.test(l) ||
+        /^\[\^[^\]]+\]:/.test(l) ||
+        /^!\[[^\]]*\]\([^)]*\)$/.test(l) ||
+        /^!\[\[[^\]]*\]\]$/.test(l) ||
+        /^(?:版权信息|目录|Contents|Copyright)$/i.test(l)
+      ) {
+        return false;
+      }
+      return true;
+    });
   const joined = lines
     .join(" ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/!\[\[[^\]]*\]\]/g, " ")
+    .replace(/<[^>]+>/g, " ")
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -55,12 +80,56 @@ function resolveCoverResource(app: App, rawCover: string, sourcePath: string): s
   if (!trimmed) return null;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   const wikiMatch = trimmed.match(/^\[\[([^\]|]+)(?:\|[^\]]+)?\]\]$/);
-  const linkTarget = wikiMatch ? wikiMatch[1].trim() : trimmed;
-  const linked = app.metadataCache.getFirstLinkpathDest(linkTarget, sourcePath);
+  const rawTarget = (wikiMatch ? wikiMatch[1] : trimmed).trim();
+  let decodedTarget = rawTarget;
+  try {
+    decodedTarget = decodeURIComponent(rawTarget);
+  } catch {
+    decodedTarget = rawTarget;
+  }
+  const linked = app.metadataCache.getFirstLinkpathDest(decodedTarget, sourcePath);
   if (linked instanceof TFile) return app.vault.getResourcePath(linked);
-  const direct = app.vault.getAbstractFileByPath(linkTarget);
+  const cleanRel = decodedTarget.replace(/^\.\//, "");
+  const slash = sourcePath.lastIndexOf("/");
+  const sourceDir = slash >= 0 ? sourcePath.slice(0, slash) : "";
+  if (sourceDir) {
+    const relCandidate = app.vault.getAbstractFileByPath(`${sourceDir}/${cleanRel}`);
+    if (relCandidate instanceof TFile) return app.vault.getResourcePath(relCandidate);
+  }
+  const direct = app.vault.getAbstractFileByPath(cleanRel);
   if (direct instanceof TFile) return app.vault.getResourcePath(direct);
   return null;
+}
+
+export function resolveQuickCoverUrl(
+  app: App,
+  entry: ShelfEntry,
+  record: BookRecord | null
+): string | null {
+  const customCover = record?.shelf?.customCoverPath?.trim() || "";
+  if (customCover) {
+    const customUrl = resolveCoverResource(app, customCover, entry.path);
+    if (customUrl) return customUrl;
+  }
+  if (entry.format === "folder") {
+    const folder = app.vault.getAbstractFileByPath(entry.path);
+    if (!(folder instanceof TFolder)) return null;
+    const files = collectFolderMarkdownFiles(folder);
+    const indexFile =
+      files.find((f) => /^(readme|index|00-index)\.md$/i.test(f.name)) ?? files[0] ?? null;
+    if (!indexFile) return null;
+    const fm = app.metadataCache.getFileCache(indexFile)?.frontmatter as Record<string, unknown> | undefined;
+    const fmCover = readFrontmatterStr(fm, ["cover", "banner"]);
+    return fmCover ? resolveCoverResource(app, fmCover, indexFile.path) : null;
+  }
+  const file = app.vault.getAbstractFileByPath(entry.path);
+  if (!(file instanceof TFile)) return null;
+  if (entry.format === "md" || entry.format === "moc") {
+    const fm = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const fmCover = readFrontmatterStr(fm, ["cover", "banner"]);
+    return fmCover ? resolveCoverResource(app, fmCover, file.path) : null;
+  }
+  return findSiblingCover(app, file.path);
 }
 
 function findSiblingCover(app: App, filePath: string): string | null {

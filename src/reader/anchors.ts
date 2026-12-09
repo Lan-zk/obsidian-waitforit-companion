@@ -194,7 +194,7 @@ export function buildDomTextIndex(contentEl: HTMLElement): DomTextIndex | null {
     if (
       !parent ||
       parent.closest(
-        ".wf-reader-doc-title, .wf-reader-fn, .wf-reader-colophon, .wf-reader-mentions, .markdown-embed, script, style, button, .copy-code-button, .katex-mathml, svg"
+        ".wf-reader-doc-title, .wf-reader-fn, .wf-reader-inline-footnote, .wf-reader-colophon, .wf-reader-mentions, .markdown-embed, script, style, button, .copy-code-button, .katex-mathml, svg"
       ) ||
       parent.getClientRects().length === 0
     ) {

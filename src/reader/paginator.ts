@@ -1,3 +1,4 @@
+import { layoutMentionColumns } from "./backlinks";
 import { Component, MarkdownRenderer, type App } from "obsidian";
 import type WaitforitCompanionPlugin from "../main";
 import type { BookSource } from "./book-source";
@@ -43,13 +44,14 @@ export function computeColumnMetrics(params: {
   columnGap: number;
   mode: "auto" | "single" | "double";
   fontScale: number;
+  marginScale?: number;
   isDesktop: boolean;
 }): ColumnLayoutMetrics {
   const { viewportWidth, viewportHeight, columnGap, mode, fontScale, isDesktop } = params;
-  const outer =
+  const outer = (
     viewportWidth >= 760
       ? Math.min(48, Math.max(40, viewportWidth / 16))
-      : Math.min(32, viewportWidth / 6);
+      : Math.min(32, viewportWidth / 6)) * (params.marginScale ?? 1);
   const available = Math.max(1, viewportWidth - outer * 2);
 
   let columns: 1 | 2 = 1;
@@ -66,8 +68,9 @@ export function computeColumnMetrics(params: {
 
   const scaleFactor = Math.min(1.25, Math.max(1, fontScale * 0.95));
   const singlePad = columns === 1 && viewportWidth >= 720 ? 28 : 0;
-  const maxSingleColumn = Math.round(660 * scaleFactor);
-  const maxDoubleColumn = Math.round(540 * scaleFactor);
+  const measure = 1 - ((params.marginScale ?? 1) - 1) * 0.25;
+  const maxSingleColumn = Math.round(660 * scaleFactor * measure);
+  const maxDoubleColumn = Math.round(540 * scaleFactor * measure);
   if (columns === 1) {
     pageWidth = Math.min(pageWidth, Math.max(240, available - singlePad * 2), maxSingleColumn);
   } else if (pageWidth > maxDoubleColumn) {
@@ -273,6 +276,7 @@ export class ReaderPaginator {
       columnGap,
       mode,
       fontScale,
+      marginScale: this.host.plugin.settings.bookMarginScale,
       isDesktop: this.host.isDesktop,
     });
 
@@ -283,6 +287,7 @@ export class ReaderPaginator {
     }
 
     stage.classList.toggle("wf-two", metrics.columns === 2);
+    layoutMentionColumns(content, metrics.columns === 2 && metrics.pageWidth >= 440);
     stage.classList.toggle("wf-single", metrics.columns === 1 && metrics.singlePad > 0);
     this.host.containerEl.classList.toggle("wf-reader-is-single", metrics.columns === 1);
     viewport.setCssProps({
@@ -318,6 +323,7 @@ export class ReaderPaginator {
     const mediaPending = Array.from(content.querySelectorAll("img")).some((img) => !img.complete);
     const resolvedPage = nav.resolvePendingPage(this.host.getPage(), totalPages, mediaPending);
     this.host.setPage(resolvedPage);
+    nav.startReadingPage();
 
     this.applyTransform(true);
     if (this.pendingTurnDirection !== 0) {
@@ -336,7 +342,7 @@ export class ReaderPaginator {
 
   shouldAnimateTurn(instant: boolean): boolean {
     if (instant || !this.host.plugin.settings.bookAnimate) return false;
-    if (document.body.classList.contains("e-ink")) return false;
+    if (this.host.containerEl.ownerDocument.body.classList.contains("e-ink")) return false;
     const win = this.host.containerEl.win;
     return !win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   }

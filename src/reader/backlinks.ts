@@ -1,155 +1,173 @@
-/**
- * Pure helpers & DOM renderer for surfacing end-of-book "linked mentions":
- * which note mentions a book, and the prose around its first `[[wikilink]]`.
- */
-import { TFile, type App } from "obsidian";
+import { getLinkpath, Keymap, MarkdownRenderer, type App, type CachedMetadata, type Component, type Pos, type TFile } from "obsidian";
 import { t } from "../i18n";
 import type { BookSource } from "./book-source";
-import { extractFrontmatter } from "./chapters";
-import { matchFenceLine, type FenceState } from "./markdown-utils";
 
-const LINK_RE = /(?<!!)\[\[([^\]]+)\]\]/g;
+export const MENTION_HOVER_SOURCE = "waitforit-linked-mentions";
 
-/** Extracts the link targets of inline `[[wikilinks]]` on one line, aliases/anchors dropped. */
-export function lineLinkTargets(line: string): string[] {
-  const out: string[] = [];
-  LINK_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = LINK_RE.exec(line)) !== null) {
-    const target = m[1].split("|")[0].split("#")[0].trim();
-    if (target) out.push(target);
-  }
-  return out;
+export function withoutEmbeds(markdown: string): string {
+  return markdown.replace(/!\[\[/g, "[[").replace(/!\[([^\]\n]*)\](?=\(|\[)/g, "[$1]");
 }
 
-function normalizeTargetKey(target: string): string {
-  const base = target.split("/").pop() ?? target;
-  return base.replace(/\.md$/i, "").trim().toLowerCase();
-}
-
-function stripInlineMarkup(text: string): string {
-  return text
-    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, alias?: string) =>
-      alias ?? target.split("#").pop() ?? target
-    )
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/[*_~`=]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function stripLineLeading(line: string): string {
-  return line.replace(/^ {0,3}(?:#{1,6}\s+|>\s*|[-+*]\s+|\d{1,9}[.)]\s+)/g, "");
-}
-
-/**
- * Returns the first prose paragraph that links to any of `targets` (note basenames),
- * skipping fenced code, and truncated to `maxLen` characters. Null when unmentioned.
- */
-export function extractMentionExcerpt(
-  raw: string,
-  targets: ReadonlySet<string>,
-  maxLen = 180
-): string | null {
-  const normalizedTargets = new Set<string>();
-  for (const item of targets) {
-    const key = normalizeTargetKey(item);
-    if (key) normalizedTargets.add(key);
-  }
-  if (normalizedTargets.size === 0) return null;
-
-  const { body } = extractFrontmatter(raw);
-  const lines = body.split("\n");
-  const fenced: boolean[] = [];
-  let fence: FenceState | null = null;
-  for (const line of lines) {
-    const step = matchFenceLine(line, fence);
-    if (step === "close") {
-      fence = null;
-      fenced.push(true);
-      continue;
+export function extractMentionPassages(
+  raw: string, cache: CachedMetadata, matches: (link: string) => boolean
+): { passages: { markdown: string; line: number }[]; propertyOnly: boolean } {
+  const links = [...(cache.links ?? []), ...(cache.embeds ?? [])]
+    .filter((link) => matches(link.link))
+    .sort((a, b) => a.position.start.offset - b.position.start.offset);
+  const contains = (block: Pos, link: Pos) =>
+    block.start.offset <= link.start.offset && link.end.offset <= block.end.offset;
+  const seen = new Set<number>();
+  const passages: { markdown: string; line: number }[] = [];
+  const lines = raw.split(/\r?\n/);
+  for (const { position } of links) {
+    const item = cache.listItems?.reduce<Pos | undefined>((inner, candidate) => {
+      const next = candidate.position;
+      return contains(next, position) && (!inner || contains(inner, next)) ? next : inner;
+    }, undefined);
+    const block = item ?? cache.sections?.find((section) => contains(section.position, position))?.position;
+    const line = position.start.line;
+    const start = block?.start.offset ?? position.start.offset;
+    if (seen.has(start)) continue;
+    seen.add(start);
+    let markdown = block ? raw.slice(start, block.end.offset) : lines[line] ?? "";
+    if (markdown.length > 2000) {
+      markdown = lines.slice(Math.max(block?.start.line ?? line, line - 2),
+        Math.min(block?.end.line ?? line, line + 2) + 1).join("\n");
     }
-    if (step) fence = step;
-    fenced.push(Boolean(fence));
-  }
-
-  let hit = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (fenced[i]) continue;
-    if (lineLinkTargets(lines[i]).some((target) => normalizedTargets.has(normalizeTargetKey(target)))) {
-      hit = i;
-      break;
+    if (markdown.trim()) {
+      passages.push({ markdown: withoutEmbeds(markdown), line });
     }
   }
-  if (hit < 0) return null;
-
-  let start = hit;
-  while (start > 0 && lines[start - 1].trim() !== "" && !fenced[start - 1] && !/^ {0,3}#{1,6}\s/.test(lines[start - 1])) {
-    start--;
-  }
-  let end = hit;
-  while (end + 1 < lines.length && lines[end + 1].trim() !== "" && !fenced[end + 1] && !/^ {0,3}#{1,6}\s/.test(lines[end + 1])) {
-    end++;
-  }
-
-  const text = stripInlineMarkup(lines.slice(start, end + 1).map(stripLineLeading).join(" "));
-  if (!text) return null;
-  return text.length > maxLen ? `${text.slice(0, maxLen - 1).trimEnd()}…` : text;
+  return {
+    passages,
+    propertyOnly: links.length === 0 && Boolean(cache.frontmatterLinks?.some((link) => matches(link.link))),
+  };
 }
 
-/** Renders hairline backlink cards under the colophon; bails cleanly if `isStale()` turns true. */
+export function balanceMentionColumns(cards: readonly (readonly { markdown: string }[])[]): number[] {
+  const heights = [0, 0];
+  return cards.map((passages) => {
+    const column = heights[0] <= heights[1] ? 0 : 1;
+    heights[column] += 80 + passages.reduce((sum, passage) => sum + 40 + passage.markdown.length, 0);
+    return column;
+  });
+}
+
+export function layoutMentionColumns(content: HTMLElement, wide: boolean): void {
+  const list = content.querySelector<HTMLElement>(".wf-reader-mentions-list");
+  if (!list || list.classList.contains("wf-reader-mentions-wide") === wide) return;
+  const cards = [...list.querySelectorAll<HTMLElement>(".wf-reader-mention-card")];
+  list.classList.toggle("wf-reader-mentions-wide", wide);
+  if (wide) {
+    const columns = [list.createDiv({ cls: "wf-reader-mention-column" }), list.createDiv({ cls: "wf-reader-mention-column" })];
+    for (const card of cards) {
+      columns[Number(card.dataset.wfMentionColumn)].append(card);
+    }
+  } else {
+    cards.sort((a, b) => Number(a.dataset.wfMentionOrder) - Number(b.dataset.wfMentionOrder));
+    list.replaceChildren(...cards);
+  }
+}
+
 export async function renderLinkedMentionsSection(params: {
   app: App;
   contentEl: HTMLElement;
   source: BookSource;
+  component: Component;
   isStale: () => boolean;
-  onOpenMention: (file: TFile) => void;
+  onOpenMention: (file: TFile, line?: number) => void;
 }): Promise<void> {
-  const { app, contentEl, source, isStale, onOpenMention } = params;
-  const files = source.getFiles();
-  if (files.length === 0) return;
-
-  const targetPaths = new Set(files.map((file) => file.path));
-  const targetBasenames = new Set(files.map((file) => file.basename));
-  const rootPath = source.primaryFile?.path ?? null;
+  const { app, contentEl, source, component, isStale, onOpenMention } = params;
+  const targets = new Set(source.getFiles().map((file) => file.path));
   if (source.primaryFile) {
-    targetPaths.add(source.primaryFile.path);
-    targetBasenames.add(source.primaryFile.basename);
+    targets.add(source.primaryFile.path);
   }
-  const resolved = app.metadataCache.resolvedLinks;
-
-  const candidates: TFile[] = [];
-  for (const [sourcePath, links] of Object.entries(resolved)) {
-    if (sourcePath === rootPath || targetPaths.has(sourcePath)) continue;
-    if (!Object.keys(links).some((dest) => targetPaths.has(dest))) continue;
-    const file = app.vault.getAbstractFileByPath(sourcePath);
-    if (file instanceof TFile && file.extension === "md") candidates.push(file);
-  }
-  if (candidates.length === 0) return;
-
-  candidates.sort((a, b) => a.path.localeCompare(b.path));
-  const mentions: Array<{ file: TFile; excerpt: string }> = [];
-  for (const file of candidates.slice(0, 12)) {
-    const raw = await app.vault.cachedRead(file);
+  const { metadataCache, vault, workspace } = app;
+  const cards: { file: TFile; passages: ReturnType<typeof extractMentionPassages>["passages"] }[] = [];
+  const properties: TFile[] = [];
+  for (const path of Object.keys(metadataCache.resolvedLinks).sort((a, b) => a.localeCompare(b))) {
+    if (targets.has(path) || !Object.keys(metadataCache.resolvedLinks[path]).some((dest) => targets.has(dest))) continue;
+    const file = vault.getFileByPath(path);
+    const cache = file && metadataCache.getFileCache(file);
+    if (!file || !cache) continue;
+    const matches = (link: string) => targets.has(metadataCache.getFirstLinkpathDest(getLinkpath(link), path)?.path ?? "");
+    const result = extractMentionPassages(await vault.cachedRead(file), cache, matches);
     if (isStale()) return;
-    const excerpt = extractMentionExcerpt(raw, targetBasenames) ?? t("reader.mentionsNoExcerpt");
-    mentions.push({ file, excerpt });
+    if (result.passages.length) {
+      cards.push({ file, passages: result.passages });
+    } else if (result.propertyOnly) {
+      properties.push(file);
+    }
   }
-  if (isStale()) return;
+  if (!cards.length && !properties.length) return;
 
+  const names = new Map<string, number>();
+  for (const file of [...cards.map((card) => card.file), ...properties]) {
+    names.set(file.basename, (names.get(file.basename) ?? 0) + 1);
+  }
+  const fileLabel = (file: TFile) => names.get(file.basename) === 1 ? file.basename : file.path;
   const box = contentEl.createDiv({ cls: "wf-reader-mentions" });
-  box.createDiv({ cls: "wf-reader-mentions-title", text: t("reader.linkedMentions") });
-  for (const mention of mentions) {
-    const card = box.createEl("button", {
+  box.createEl("h2", { cls: "wf-reader-mentions-title", text: t("reader.linkedMentions") });
+  const list = box.createDiv({ cls: "wf-reader-mentions-list" });
+  const columns = balanceMentionColumns(cards.map((card) => card.passages));
+  for (const [index, { file, passages }] of cards.entries()) {
+    const card = list.createEl("article", {
       cls: "wf-reader-mention-card",
-      attr: { type: "button" },
+      attr: { "data-wf-mention-order": String(index), "data-wf-mention-column": String(columns[index]) },
     });
-    card.createDiv({ cls: "wf-reader-mention-title", text: mention.file.basename });
-    card.createDiv({ cls: "wf-reader-mention-excerpt", text: mention.excerpt });
-    card.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      onOpenMention(mention.file);
-    });
+    for (const [passageIndex, passage] of passages.entries()) {
+      const excerpt = card.createDiv({ cls: "wf-reader-mention-passage" });
+      const open = excerpt.createEl("button", {
+        cls: "wf-reader-mention-open",
+        text: passageIndex === 0 ? fileLabel(file) : t("reader.mentionLine", { n: passage.line + 1 }),
+        attr: {
+          type: "button",
+          "aria-label": `${fileLabel(file)} · ${t("reader.mentionLine", { n: passage.line + 1 })}`,
+        },
+      });
+      open.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onOpenMention(file, passage.line);
+      });
+      const body = excerpt.createDiv({ cls: "wf-reader-mention-excerpt" });
+      await MarkdownRenderer.render(app, passage.markdown, body, file.path, component);
+      if (isStale()) return;
+      for (const link of body.querySelectorAll<HTMLAnchorElement>("a.internal-link")) {
+        const linktext = link.dataset.href ?? link.getAttribute("href") ?? "";
+        link.classList.toggle("wf-reader-mention-self", targets.has(
+          metadataCache.getFirstLinkpathDest(getLinkpath(linktext), file.path)?.path ?? ""
+        ));
+        link.addEventListener("mouseover", (event) => {
+          workspace.trigger("hover-link", {
+            event, source: MENTION_HOVER_SOURCE, hoverParent: component, targetEl: link,
+            linktext, sourcePath: file.path,
+          });
+        });
+      }
+      body.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const target = event.target as Element | null;
+        const link = target?.closest?.<HTMLAnchorElement>("a");
+        if (link?.classList.contains("internal-link")) {
+          event.preventDefault();
+          void workspace.openLinkText(link.dataset.href ?? link.getAttribute("href") ?? "", file.path, Keymap.isModEvent(event));
+        } else if (!link && body.win.getSelection()?.isCollapsed !== false) {
+          onOpenMention(file, passage.line);
+        }
+      });
+    }
+  }
+  if (properties.length) {
+    const row = box.createDiv({ cls: "wf-reader-mention-properties" });
+    row.createSpan({ text: t("reader.mentionsFrontmatter") });
+    for (const file of properties) {
+      const button = row.createEl("button", {
+        cls: "wf-reader-mention-open", text: fileLabel(file), attr: { type: "button" },
+      });
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onOpenMention(file);
+      });
+    }
   }
 }

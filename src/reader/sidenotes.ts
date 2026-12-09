@@ -337,6 +337,10 @@ export class SidenoteManager {
   }
 
   async process(el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
+    // Native PDF export renders footnotes inside a print container.
+    if (el.closest(".print")) {
+      return;
+    }
     if (el.closest(".wf-reader-content, .wf-reader-fn-pop, .wf-companion-offscreen")) return;
 
     const sections = Array.from(el.querySelectorAll<HTMLElement>("section.footnotes"));

@@ -1,5 +1,11 @@
+import { isWaitforitPreset } from "./waitforit-presets";
+import { HIGHLIGHT_COLORS } from "./reader/annotations/types";
+import { CJK_MARGINALIA_PRESET_KEYS, CJK_PROSE_PRESET_KEYS, LATIN_PRESET_KEYS } from "./typography";
 import type { TextAnchor } from "./reader/anchors";
 import type { WaitforitCompanionSettings } from "./settings";
+
+import { sanitizeReadingCpm } from "./reader/reading-pace";
+import { sanitizeSidebarState, type SidebarState } from "./reader/immersive";
 
 export type BookIdKind = "file" | "moc" | "folder";
 export type BookId = `${BookIdKind}:${string}`;
@@ -63,6 +69,8 @@ export interface PersistedPluginDataV2 {
   schemaVersion: 2;
   settings: WaitforitCompanionSettings;
   layoutRate?: number;
+  readingCpm?: number;
+  sidebarPrev?: SidebarState;
   shelves?: ShelfCategory[];
   books: Record<string, BookRecord>;
 }
@@ -222,27 +230,82 @@ export function normalizeSettings(
   rawSettings: Record<string, unknown> | null | undefined,
   defaults: WaitforitCompanionSettings
 ): WaitforitCompanionSettings {
-  const merged: WaitforitCompanionSettings = { ...defaults, ...(rawSettings ?? {}) };
-  const rawPageStyle = (merged as { bookPageStyle?: string }).bookPageStyle;
-  if (rawPageStyle !== "curl" && rawPageStyle !== "cover") {
-    merged.bookPageStyle = rawPageStyle === "slide" || rawPageStyle === "dissolve" ? "cover" : "curl";
+  const raw = rawSettings ?? {};
+  const merged = { ...defaults };
+
+  // Use the defaults as the allowlist and reject values of the wrong primitive type.
+  for (const key of Object.keys(defaults) as Array<keyof WaitforitCompanionSettings>) {
+    const value = raw[key];
+    if (Object.hasOwn(raw, key) && typeof value === typeof defaults[key]) {
+      Object.assign(merged, { [key]: value });
+    }
   }
-  const rawToc = (rawSettings as { tocPosition?: unknown; enableMarkdownToc?: unknown } | undefined)?.tocPosition;
+
+  if (!isWaitforitPreset(merged.waitforitPreset)) {
+    merged.waitforitPreset = defaults.waitforitPreset;
+  }
+
+  const clamp = (key: "fpsCap" | "grassDensity" | "windStrength" | "bookFontScale" | "bookLineHeight" | "bookMarginScale", min: number, max: number) => {
+    const value = merged[key];
+    return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : defaults[key];
+  };
+  // The frame-rate selector supports only two caps.
+  merged.fpsCap = clamp("fpsCap", 12, 24) < 18 ? 12 : 24;
+  merged.grassDensity = clamp("grassDensity", 0.6, 2);
+  merged.windStrength = clamp("windStrength", 0.2, 1.8);
+  merged.bookFontScale = clamp("bookFontScale", 0.7, 1.6);
+
+  merged.bookLineHeight = clamp("bookLineHeight", 1.5, 2);
+  merged.bookMarginScale = clamp("bookMarginScale", 0.5, 1.5);
+  if (!["popover", "inline", "hidden"].includes(merged.bookFootnoteMode)) {
+    merged.bookFootnoteMode = defaults.bookFootnoteMode;
+  }
+
+  switch (raw.bookPageStyle) {
+    case "cover":
+    case "slide":
+    case "dissolve":
+      merged.bookPageStyle = "cover";
+      break;
+    case "curl":
+      merged.bookPageStyle = "curl";
+      break;
+    default:
+      merged.bookPageStyle = defaults.bookPageStyle;
+  }
+  const rawToc = raw.tocPosition;
   if (rawToc === "left" || rawToc === "right" || rawToc === "hidden") {
     merged.tocPosition = rawToc;
   } else {
-    const legacyEnabled = (rawSettings as { enableMarkdownToc?: unknown } | undefined)?.enableMarkdownToc;
-    merged.tocPosition = legacyEnabled === false ? "hidden" : defaults.tocPosition;
+    merged.tocPosition = raw.enableMarkdownToc === false ? "hidden" : defaults.tocPosition;
   }
-  const rawShelfView = (merged as { shelfViewMode?: string }).shelfViewMode;
-  if (rawShelfView !== "hybrid" && rawShelfView !== "front" && rawShelfView !== "spine") {
+  if (
+    Object.hasOwn(defaults, "importOrganization") &&
+    !["book-folder", "author-folder", "flat"].includes(merged.importOrganization)
+  ) {
+    merged.importOrganization = defaults.importOrganization;
+  }
+  if (!["hybrid", "front", "spine"].includes(merged.shelfViewMode)) {
     merged.shelfViewMode = defaults.shelfViewMode;
   }
-  const rawShelfMat = (merged as { shelfMaterial?: string }).shelfMaterial;
-  if (rawShelfMat !== "hinoki" && rawShelfMat !== "walnut" && rawShelfMat !== "paper") {
+  if (!["hinoki", "walnut", "paper"].includes(merged.shelfMaterial)) {
     merged.shelfMaterial = defaults.shelfMaterial;
   }
-  delete (merged as unknown as Record<string, unknown>).enableMarkdownToc;
+  if (!["auto", "single", "double"].includes(merged.bookPageMode)) {
+    merged.bookPageMode = defaults.bookPageMode;
+  }
+  if (!LATIN_PRESET_KEYS.some(({ value }) => value === merged.latinFontPreset)) {
+    merged.latinFontPreset = defaults.latinFontPreset;
+  }
+  if (!CJK_PROSE_PRESET_KEYS.some(({ value }) => value === merged.cjkFontPreset)) {
+    merged.cjkFontPreset = defaults.cjkFontPreset;
+  }
+  if (!CJK_MARGINALIA_PRESET_KEYS.some(({ value }) => value === merged.marginaliaFontPreset)) {
+    merged.marginaliaFontPreset = defaults.marginaliaFontPreset;
+  }
+  if (!HIGHLIGHT_COLORS.includes(merged.annotationBrushColor)) {
+    merged.annotationBrushColor = defaults.annotationBrushColor;
+  }
   return merged;
 }
 
@@ -289,6 +352,12 @@ export function migrateStorageData(
     };
   }
 
+  const readingCpm = sanitizeReadingCpm(raw.readingCpm);
+  const sidebarPrev = sanitizeSidebarState(raw.sidebarPrev);
+  const readerState = {
+    ...(readingCpm === undefined ? {} : { readingCpm }),
+    ...(sidebarPrev ? { sidebarPrev } : {}),
+  };
   if (raw.schemaVersion === 2 && isPlainRecord(raw.settings)) {
     const settings = normalizeSettings(raw.settings, defaults);
     const books: Record<string, BookRecord> = {};
@@ -324,7 +393,8 @@ export function migrateStorageData(
       data: {
         schemaVersion: 2,
         settings,
-        ...(layoutRate ? { layoutRate } : {}),
+        ...readerState,
+      ...(layoutRate ? { layoutRate } : {}),
         ...(shelves.length > 0 ? { shelves } : {}),
         books: pruneBooksLru(books),
       },
@@ -360,6 +430,7 @@ export function migrateStorageData(
     data: {
       schemaVersion: 2,
       settings,
+      ...readerState,
       ...(layoutRate ? { layoutRate } : {}),
       books: pruneBooksLru(books),
     },

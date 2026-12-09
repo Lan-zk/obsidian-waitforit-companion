@@ -1,3 +1,4 @@
+import { readerEscapeAction } from "./immersive";
 import {
   Component,
   ItemView,
@@ -10,6 +11,7 @@ import {
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import type { TextAnchor } from "./anchors";
+import { findExcerptHeading } from "./digest-core";
 import { SingleFileBookSource, type BookSource } from "./book-source";
 import { adaptiveChapterTargets } from "./chapters";
 import type { ReaderGestureController } from "./gestures";
@@ -38,6 +40,7 @@ import {
   mountReaderEndOfBookSections,
   openReaderFootnoteMarker,
   registerReaderWorkspaceEvents,
+  renderInlineFootnotes,
   syncReaderStatusWidgets,
 } from "./view-overlays";
 
@@ -70,6 +73,7 @@ export class BookReaderView extends ItemView {
   private renderGen = 0;
 
   private tocRail: BookTocRail | null = null;
+  private inlineFootnotesComponent: Component | null = null;
   private footnotePopover: FootnotePopover | null = null;
   private appearancePopover: ReaderAppearancePopover | null = null;
   private searchOverlay: SearchOverlay | null = null;
@@ -117,7 +121,7 @@ export class BookReaderView extends ItemView {
       applyVisualSettings: () => this.applyVisualSettings(), refresh: () => this.refresh(),
       openSearch: () => this.openSearch(), toggleToc: () => this.toggleToc(),
       goHistoryBack: () => this.goHistoryBack(), goHistoryForward: () => this.goHistoryForward(),
-      leaveReader: () => this.leaveReader(), openFootnoteMarker: (m) => this.openFootnoteMarker(m),
+      escapeReader: () => this.escapeReader(), toggleReadingChrome: () => this.toggleReadingChrome(), openFootnoteMarker: (m) => this.openFootnoteMarker(m),
     });
     this.nav = ctrls.nav;
     this.paginator = ctrls.paginator;
@@ -250,17 +254,22 @@ export class BookReaderView extends ItemView {
       this.boundDoc = null;
     }
     this.boundDoc = win.document;
+    this.plugin.syncFocusBody(win.document.body);
     this.boundDoc.addEventListener("selectionchange", this.onDocSelectionChange);
+    this.statusHandles?.roving.ensure();
     this.paginator.bindObservers(win);
   }
 
   async onClose(): Promise<void> {
+    this.renderGen++;
     this.nav.persistCurrentReadingPosition(true);
+    this.containerEl.classList.remove("wf-reader-chrome-hidden");
     this.clearModifyTimer();
     this.viewport?.classList.remove("wf-curl-dragging", "wf-search-open");
     this.pageTurn?.destroy();
     this.pageTurn = null;
     this.gestures.destroy();
+    this.clearInlineFootnotes();
     this.paginator.destroy();
     this.tocRail?.destroy();
     this.tocRail = null;
@@ -330,6 +339,9 @@ export class BookReaderView extends ItemView {
     this.annotationSession?.syncFromSettings();
     this.paginator.invalidateLayoutKey();
     this.paginator.measure(true);
+    if (this.measured) {
+      void this.mountInlineFootnotes();
+    }
   }
 
   /** Toggles the collapsible annotation brush toolbar in this book reader pane. */
@@ -375,12 +387,39 @@ export class BookReaderView extends ItemView {
     return this.currentFile;
   }
 
-  getCurrentSectionTitle(): string | null {
-    return this.nav.resolveCurrentSectionTitle();
-  }
+  getExcerptSelection(): { file: TFile; text: string; heading: string | null } | null {
+    const selection = this.containerEl.win.getSelection();
+    if (!this.content || !selection?.rangeCount || selection.isCollapsed) {
+      return null;
+    }
+    const range = selection.getRangeAt(0);
+    if (!this.content.contains(range.commonAncestorContainer)) {
+      return null;
+    }
+    const start = range.startContainer;
+    const startEl = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
+    const section = startEl?.closest<HTMLElement>(".wf-book-section");
+    const path = section?.getAttribute("data-wf-file-path");
+    const file = path ? this.app.vault.getFileByPath(path) : this.currentFile;
+    if (!file) {
+      return null;
+    }
 
-  getSelectedText(): string {
-    return this.containerEl.win.getSelection()?.toString() ?? "";
+    let heading = findExcerptHeading(section ?? this.content, range);
+    if (!heading && this.source) {
+      // A long note can continue in a new render block before the next heading.
+      const source = this.source;
+      const toc = source.getSplit()?.toc ?? [];
+      for (let i = toc.length - 1; i >= 0; i--) {
+        const entry = toc[i];
+        if (entry.chapter < this.chapterIndex && entry.headingInChapter >= 0 &&
+          (entry.filePath ?? source.resolveFile(entry.chapter)?.path) === file.path) {
+          heading = entry.text;
+          break;
+        }
+      }
+    }
+    return { file, text: selection.toString().trim(), heading };
   }
 
   /** Syncs annotation toolbar state from plugin settings without re-measuring pages. */
@@ -440,6 +479,7 @@ export class BookReaderView extends ItemView {
 
   private applyVisualSettings(): void {
     applyReaderVisualSettings(this.viewport, this.plugin.settings);
+    this.content?.setAttribute("lang", this.source?.language ?? "und");
   }
 
   private dismissTurnPopovers(): void {
@@ -459,6 +499,7 @@ export class BookReaderView extends ItemView {
     if (!source || !split || !this.content || index < 0 || index >= split.chapters.length) return;
     const { landAtEnd = false, stashCurrent = true, direction = 0 } = options;
 
+    this.clearInlineFootnotes();
     this.paginator.prepareChapterRender(direction);
     this.dismissTurnPopovers();
     this.tocRail?.close(false);
@@ -489,7 +530,7 @@ export class BookReaderView extends ItemView {
         this.renderComponent = c;
       }
     );
-    if (!ready || gen !== this.renderGen) return;
+    if (!ready || gen !== this.renderGen || !this.renderComponent) return;
 
     if (index === split.chapters.length - 1) {
       await mountReaderEndOfBookSections({
@@ -497,7 +538,10 @@ export class BookReaderView extends ItemView {
         totalChars: split.totalChars, estimatedPages: this.totalPages,
         isStale: () => gen !== this.renderGen || !this.content,
         onExportDigest: () => this.exportDigest(),
-        onOpenMention: (file) => (this.nav.pushHistoryCheckpoint(), void this.openFile(file)),
+        component: this.renderComponent,
+        onOpenMention: (file, line) => {
+          void this.app.workspace.getLeaf(true).openFile(file, line === undefined ? {} : { eState: { line } });
+        },
         onExitReader: () => void this.leaveReader(),
       });
       if (gen !== this.renderGen) return;
@@ -506,6 +550,28 @@ export class BookReaderView extends ItemView {
     this.applyVisualSettings();
     this.paginator.trackBlocks();
     this.paginator.measure(true);
+    void this.mountInlineFootnotes();
+  }
+
+  private clearInlineFootnotes(): void {
+    if (this.inlineFootnotesComponent) {
+      this.removeChild(this.inlineFootnotesComponent);
+      this.inlineFootnotesComponent = null;
+      this.content?.querySelectorAll(".wf-reader-inline-footnote").forEach((note) => note.remove());
+    }
+  }
+
+  private async mountInlineFootnotes(): Promise<void> {
+    if (this.plugin.settings.bookFootnoteMode !== "inline" ||
+        !this.content || !this.source || this.inlineFootnotesComponent) return;
+    const component = this.addChild(new Component());
+    this.inlineFootnotesComponent = component;
+    const isStale = () => this.inlineFootnotesComponent !== component;
+    await renderInlineFootnotes(this.app, this.content, this.source, this.chapterIndex, component, isStale,
+      () => this.nav.retainLayoutAnchor());
+    if (!isStale()) {
+      this.paginator.measure(true);
+    }
   }
 
   /** Exports the whole open book as a standalone print-ready HTML page. */
@@ -583,6 +649,25 @@ export class BookReaderView extends ItemView {
 
   private openFootnoteMarker(marker: HTMLElement): void {
     openReaderFootnoteMarker(marker, this.source, this.chapterIndex, this.currentFile, this.tocRail, this.footnotePopover);
+  }
+
+  private toggleReadingChrome(): void {
+    if (this.plugin.isFocusMode()) {
+      this.plugin.toggleFocusChrome();
+    } else if (Platform.isMobile) {
+      this.containerEl.classList.toggle("wf-reader-chrome-hidden");
+    }
+  }
+
+  private escapeReader(): void {
+    if (readerEscapeAction(this.plugin.isFocusMode(), this.containerEl.hasClass("wf-reader-chrome-hidden")) === "reveal") {
+      this.containerEl.classList.remove("wf-reader-chrome-hidden");
+      if (this.plugin.isFocusMode()) {
+        this.plugin.setFocusMode(false);
+      }
+      return;
+    }
+    void this.leaveReader();
   }
 
   /** Returns the pane to the note's Markdown view, restoring the reader's spot line. */

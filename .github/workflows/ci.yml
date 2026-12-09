@@ -16,7 +16,7 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
-      - run: npm run lint && npm run lint:self-test && npm run build && npm run test:unit
+      - run: npm run lint && npm run lint:self-test && npm run build && npm run lint:css && npm run test:unit
 
   e2e:
     runs-on: ubuntu-latest
