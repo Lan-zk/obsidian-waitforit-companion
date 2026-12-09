@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **Offline E-Book Importer**: Added zero-dependency `.epub`, `.txt`, and `.fb2` → Vault Markdown conversion (`DecompressionStream('deflate-raw')`) with Bookshelf `+ Import book` and file context menu entries, configurable import folder (`Books` default) and file organization (`One folder per book` / `Group by author` / `Flat`), clean title normalization, and automatic HTML + chapter-end plain-text footnote promotion into standard `[^N]`.
+- **Bookshelf Cover & Blurb Polish**: Added original cover rendering on shelf cards with a bottom paper-and-ink obi band (`title` + `format · progress`), clean prose blurb extraction filtering image links and metadata bullets, and `<dc:description>` / `<annotation>` frontmatter extraction.
+- **Deep Reading & Knowledge Connections**: Added cross-book persisted EMA reading speed (`readingCpm`) for page-1 and Bookshelf remaining time, upgraded 2-column Markdown-rendered Linked Mentions with native `hover-link` preview & exact line jump, pop-out synced Focus Mode with persisted `sidebarPrev` and 2-step `Escape`, language-aware justify/hyphenation, and expanded `Aa` popover (`line-height`, `margins`, `justify`, `footnote mode`).
+- **Writing, Theme Bridge & Reliability**: Added a Markdown view header quick toggle for typewriter scrolling, 6-preset Waitforit switcher, offline combined `publish.css` export, `WeakSet`-tracked Reading View Properties auto-collapse, WAI-ARIA `RovingTabStop` on annotation toolbar & reader status bar, whole-book `Home`/`End` + `Backspace`/`Mod+=/−`/`Mod+B` shortcuts, `.print` sidenote guard, serialized `vault.process` excerpt saving, strict `normalizeSettings`, and standalone fallback Chromium E2E tests.
+
 ## 0.5.0
 
 - Redesigned **Bookshelf view** with a unified single-row header, compact Continue Reading hero strip, Book Details TOC chapter jump, and a 2-column phone cover grid; moved display mode (`Default` / `Cover` / `Spine`) and shelf style (`Light wood` / `Dark wood` / `Minimal`) into plugin Settings.
