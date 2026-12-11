@@ -62,13 +62,40 @@ test("buildShelfEntries sorts recent reads descending, removes dead links, and m
   assert.equal(items.length, 3);
   assert.equal(items[0].path, "Notes/Latest.md");
   assert.equal(items[0].progressPct, 72);
+  assert.equal(items[0].fromReadingFolder, false);
+  assert.equal(items[0].hasRecord, true);
   assert.equal(items[1].path, "Library/OldBook.md");
   assert.equal(items[1].progressPct, 25);
+  assert.equal(items[1].fromReadingFolder, true);
+  assert.equal(items[1].hasRecord, true);
   assert.equal(items[2].path, "Library/Unread.md");
   assert.equal(items[2].hasHistory, false);
+  assert.equal(items[2].fromReadingFolder, true);
+  assert.equal(items[2].hasRecord, false);
 
   assert.equal(filterShelfEntries(items, "unread").length, 1);
   assert.equal(filterShelfEntries(items, "library/").length, 2);
+});
+
+test("only Markdown file entries can be auto-included from the bookshelf folder", async () => {
+  const { buildShelfEntries } = await loadShelfCore();
+  const entries = buildShelfEntries({
+    records: ["file:Library/Book.pdf", "folder:Library/Chapters", "moc:Library/Index.md"].map((bookId) => ({
+      bookId,
+      position: null,
+      bookmarks: [],
+      lastReadAt: 0,
+    })),
+    vaultFiles: [],
+    readingFolder: "Library",
+    pathExists: () => true,
+  });
+
+  assert.equal(entries.length, 3);
+  for (const entry of entries) {
+    assert.equal(entry.fromReadingFolder, false, entry.bookId);
+    assert.equal(entry.hasRecord, true, entry.bookId);
+  }
 });
 
 test("detectBookFormat and groupEntriesByShelves support multi-format books and custom categories", async () => {
@@ -143,4 +170,37 @@ test("detectBookFormat and groupEntriesByShelves support multi-format books and 
   assert.equal(grouped[0].items.length, 2);
   assert.equal(grouped[1].isUnclassified, true);
   assert.equal(grouped[1].items.length, 1);
+});
+
+test("computeScrollEdgeState detects overflow edges accurately", async () => {
+  const { computeScrollEdgeState } = await loadShelfCore();
+
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 0, clientSize: 0, scrollSize: 300 }), {
+    start: false,
+    end: false,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 0, clientSize: 400, scrollSize: 404 }), {
+    start: false,
+    end: false,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 0, clientSize: 400, scrollSize: 800 }), {
+    start: false,
+    end: true,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 4, clientSize: 400, scrollSize: 800 }), {
+    start: false,
+    end: true,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 120, clientSize: 400, scrollSize: 800 }), {
+    start: true,
+    end: true,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 396, clientSize: 400, scrollSize: 800 }), {
+    start: true,
+    end: false,
+  });
+  assert.deepEqual(computeScrollEdgeState({ scrollPos: 400, clientSize: 400, scrollSize: 800 }), {
+    start: true,
+    end: false,
+  });
 });

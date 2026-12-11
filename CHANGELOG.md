@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- **Bookshelf Removal & Context Menu**: Added a native right-click context menu on Bookshelf cards, 3D spines, and recent-reading tiles (open, pin/unpin recent, edit details, quick-switch shelf category, and remove/clear record), plus a confirmation modal (`RemoveFromShelfModal`) that prevents accidental deletion and clarifies that vault files are preserved.
+- **Auto-Included Folder Awareness**: Detected notes auto-included from the configured bookshelf folder (`fromReadingFolder` / `hasRecord`) and surfaced clear guidance in the context menu, inspector, and confirmation modal; suppressed misleading "removed" notices when no record existed.
+- **Scrollbars & Scroll Polish**: Unified companion overlay scrollbars with 0px-radius paper-and-ink hairlines (`overscroll-behavior: contain`), preserved Bookshelf main and inspector scroll positions across selection and async metadata resolution, added dynamic scroll-edge fade masks (`computeScrollEdgeState`), header scroll elevation, scroll-active tooltip suppression, and mobile/tablet horizontal snap ergonomics.
+
 ## 0.6.0
 
 - **Offline E-Book Importer**: Added zero-dependency `.epub`, `.txt`, and `.fb2` → Vault Markdown conversion (`DecompressionStream('deflate-raw')`) with Bookshelf `+ Import book` and file context menu entries, configurable import folder (`Books` default) and file organization (`One folder per book` / `Group by author` / `Flat`), clean title normalization, and automatic HTML + chapter-end plain-text footnote promotion into standard `[^N]`.

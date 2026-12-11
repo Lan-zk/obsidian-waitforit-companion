@@ -1250,24 +1250,34 @@ button.wf-reader-overlay-close.wf-reader-overlay-close {
 }
 
 /* Use WebKit hairline scrollbars instead of `scrollbar-width: thin` (which forces arrowed Win32 bars on Windows) */
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+:is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop) {
+  overscroll-behavior: contain;
+}
+
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
   background-color: transparent;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-track {
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-track,
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-corner {
   background-color: transparent;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb-bg, color-mix(in srgb, currentColor 18%, transparent));
-  border: 0;
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 16%, transparent));
+  border: 2px solid transparent;
   border-radius: 0;
+  background-clip: content-box;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scrollbar-active-thumb-bg, color-mix(in srgb, currentColor 32%, transparent));
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-active-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 36%, transparent));
+}
+
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb:active {
+  background-color: var(--wf-ink, currentColor);
 }
 
 .wf-reader-fn-pop-body > :first-child {
@@ -1802,15 +1812,6 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
   animation: none;
 }
 
-:is(.wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list)::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-:is(.wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list)::-webkit-scrollbar-thumb {
-  background-color: color-mix(in oklch, var(--text-faint) 35%, transparent);
-}
-
 /*
  * Standalone Multi-Format Bookshelf View & Picker Modals
  * Waitforit paper-and-ink aesthetic with matte hinoki/walnut/paper shelf ledges.
@@ -1897,6 +1898,8 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
 
 /* Header */
 .wf-bs-header {
+  position: relative;
+  z-index: 4;
   padding: 16px 24px 12px;
   border-bottom: 1px solid var(--wf-bs-hairline);
   display: flex;
@@ -1904,6 +1907,16 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
   align-items: center;
   justify-content: space-between;
   gap: 12px 18px;
+  transition: border-bottom-color 180ms ease, box-shadow 180ms ease;
+}
+
+.wf-bs-root.is-main-scrolled .wf-bs-header {
+  border-bottom-color: var(--wf-bs-hairline-strong);
+  box-shadow: 0 6px 16px rgba(25, 24, 22, 0.055);
+}
+
+.theme-dark .wf-bs-root.is-main-scrolled .wf-bs-header {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
 }
 
 .wf-bs-title {
@@ -2035,7 +2048,8 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
 
 .wf-bookshelf-view button.wf-bs-btn-ghost,
 .wf-bs-new-shelf-modal button.wf-bs-btn-ghost,
-.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost {
+.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost,
+.wf-bs-confirm-modal button.wf-bs-btn-ghost {
   appearance: none;
   height: auto;
   border: 1px solid var(--wf-bs-hairline);
@@ -2051,12 +2065,14 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
 
 .wf-bookshelf-view button.wf-bs-btn-ghost:hover,
 .wf-bs-new-shelf-modal button.wf-bs-btn-ghost:hover,
-.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost:hover {
+.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost:hover,
+.wf-bs-confirm-modal button.wf-bs-btn-ghost:hover {
   background-color: var(--wf-bs-wash);
 }
 
 .wf-bookshelf-view button.wf-bs-btn-ghost.wf-bs-danger,
-.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost.wf-bs-danger {
+.wf-bs-manage-shelves-modal button.wf-bs-btn-ghost.wf-bs-danger,
+.wf-bs-confirm-modal button.wf-bs-btn-ghost.wf-bs-danger {
   color: var(--text-error);
 }
 
@@ -2092,10 +2108,18 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
 .wf-bs-main {
   padding: 18px 24px 32px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 20px;
   min-width: 0;
+}
+
+.wf-bs-main.is-scrolling .wf-bs-spine-tooltip {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
 }
 
 .wf-bs-scrim {
@@ -2107,7 +2131,13 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
   display: none;
   gap: 6px;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   padding-bottom: 4px;
+}
+
+.wf-bs-phone-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .wf-bs-phone-tools {
@@ -2940,6 +2970,8 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
   flex-direction: column;
   gap: 13px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .wf-bs-drag-handle {
@@ -3079,11 +3111,19 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
   gap: 8px;
 }
 
+.wf-bs-insp-auto-note {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .wf-bs-toc-list {
   display: flex;
   flex-direction: column;
   max-height: 260px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .wf-bs-toc-row {
@@ -3230,6 +3270,7 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
 .wf-bs-cat-manage-list {
   max-height: min(50vh, 320px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-top: 1px solid var(--wf-bs-hairline);
   margin-bottom: 14px;
 }
@@ -3369,6 +3410,7 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
 .wf-bs-picker-list {
   max-height: min(55vh, 360px);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .wf-bs-picker-modal button.wf-bs-picker-row {
@@ -3442,6 +3484,20 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
   gap: 8px;
 }
 
+.wf-bs-confirm-modal {
+  --wf-bs-hairline: var(--wf-hairline, rgb(39 37 34 / 0.14));
+  --wf-bs-wash: color-mix(in oklch, var(--wf-ink, #353431) 6%, transparent);
+  width: min(440px, var(--modal-max-width));
+}
+
+.wf-bs-confirm-desc {
+  margin: 8px 0 16px;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 /* Tablet & Narrow Pane Drawer */
 /* Tablet & Narrow Pane Drawer (pane-width aware via ResizeObserver) */
 .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-body {
@@ -3494,6 +3550,13 @@ body.e-ink .wf-bs-typo-cover[data-cover-style=monograph] .wf-bs-typo-seal {
 .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items {
   flex-wrap: nowrap;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 20px;
+}
+
+.wf-bs-root:is(.is-tablet, .is-phone) :is(.wf-bs-book3d-slot, .wf-bs-front-btn) {
+  scroll-snap-align: start;
 }
 
 .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-spine-tooltip {
@@ -3609,7 +3672,128 @@ body.e-ink .wf-bs-book3d-spine {
   box-shadow: none;
 }
 
+body.e-ink .wf-bs-root.is-main-scrolled .wf-bs-header {
+  box-shadow: none;
+}
+
+/* Bookshelf Scrollbars & Dynamic Edge Fades */
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  background-color: transparent;
+}
+
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-track,
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-corner {
+  background-color: transparent;
+}
+
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 16%, transparent));
+  border: 2px solid transparent;
+  border-radius: 0;
+  background-clip: content-box;
+}
+
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-active-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 38%, transparent));
+}
+
+body:not(.native-scrollbars) :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-thumb:active {
+  background-color: var(--wf-ink, currentColor);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:not(.native-scrollbars, .e-ink) :is(.wf-bs-main, .wf-bs-inspector)::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+  body:not(.native-scrollbars, .e-ink) :is(.wf-bs-main, .wf-bs-inspector):is(:hover, .is-scrolling)::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 20%, transparent));
+  }
+  body:not(.native-scrollbars, .e-ink) :is(.wf-bs-main, .wf-bs-inspector)::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-active-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 38%, transparent));
+  }
+  body:not(.native-scrollbars, .e-ink) :is(.wf-bs-main, .wf-bs-inspector)::-webkit-scrollbar-thumb:active {
+    background-color: var(--wf-ink, currentColor);
+  }
+}
+body:not(.native-scrollbars) .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items::-webkit-scrollbar {
+  height: 6px;
+  background-color: transparent;
+}
+
+body:not(.native-scrollbars) .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items::-webkit-scrollbar-track {
+  background-color: transparent;
+}
+
+body:not(.native-scrollbars) .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background-clip: content-box;
+}
+
+body:not(.native-scrollbars) .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items:is(:hover, .is-scrolling)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 22%, transparent));
+}
+
+:is(.wf-bs-main, .wf-bs-inspector) {
+  --wf-bs-fade-top: 0px;
+  --wf-bs-fade-bottom: 0px;
+}
+
+:is(.wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list) {
+  --wf-bs-fade-top: 0px;
+  --wf-bs-fade-bottom: 0px;
+}
+
+:is(.wf-bs-main, .wf-bs-inspector).has-scroll-top {
+  --wf-bs-fade-top: 16px;
+}
+
+:is(.wf-bs-main, .wf-bs-inspector).has-scroll-bottom {
+  --wf-bs-fade-bottom: 20px;
+}
+
+:is(.wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list).has-scroll-top {
+  --wf-bs-fade-top: 14px;
+}
+
+:is(.wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list).has-scroll-bottom {
+  --wf-bs-fade-bottom: 16px;
+}
+
+:is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list):is(.has-scroll-top, .has-scroll-bottom) {
+  mask-image: linear-gradient(to bottom, transparent 0, #000000 var(--wf-bs-fade-top), #000000 calc(100% - var(--wf-bs-fade-bottom)), transparent 100%);
+}
+
+:is(.wf-bs-phone-tabs, .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items) {
+  --wf-bs-fade-left: 0px;
+  --wf-bs-fade-right: 0px;
+}
+
+:is(.wf-bs-phone-tabs, .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items).has-scroll-left {
+  --wf-bs-fade-left: 18px;
+}
+
+:is(.wf-bs-phone-tabs, .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items).has-scroll-right {
+  --wf-bs-fade-right: 18px;
+}
+
+:is(.wf-bs-phone-tabs, .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items):is(.has-scroll-left, .has-scroll-right) {
+  mask-image: linear-gradient(to right, transparent 0, #000000 var(--wf-bs-fade-left), #000000 calc(100% - var(--wf-bs-fade-right)), transparent 100%);
+}
+
+body.e-ink :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list, .wf-bs-phone-tabs, .wf-bs-root:is(.is-tablet, .is-phone) .wf-bs-tier-items) {
+  mask-image: none;
+}
+
+body.e-ink :is(.wf-bs-main, .wf-bs-inspector, .wf-bs-toc-list, .wf-bs-picker-list, .wf-bs-cat-manage-list)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, #111111) 45%, transparent));
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .wf-bs-header,
   .wf-bs-book3d-slot,
   .wf-bs-book3d-btn,
   .wf-bs-book3d-front,

@@ -1,13 +1,15 @@
 import { remainingReadingLabel } from "./reading-pace";
-import { ItemView, Notice, Platform, TFile, TFolder, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, Platform, TFile, TFolder, setIcon, type WorkspaceLeaf } from "obsidian";
 import { t, type MessageKey } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import type { ShelfViewMode } from "../settings";
 import type { BookFormat } from "../storage";
 import {
   buildShelfEntries,
+  computeScrollEdgeState,
   filterShelfEntries,
   groupEntriesByShelves,
+  type ScrollEdgeState,
   type ShelfEntry,
 } from "./shelf-core";
 import {
@@ -15,7 +17,7 @@ import {
   resolveQuickCoverUrl,
   type ResolvedBookDetails,
 } from "./shelf-metadata";
-import { ManageShelvesModal, NewShelfModal, ShelfPickerModal } from "./shelf-picker-modal";
+import { ManageShelvesModal, NewShelfModal, RemoveFromShelfModal, ShelfPickerModal } from "./shelf-picker-modal";
 
 export const BOOKSHELF_VIEW_TYPE = "waitforit-bookshelf";
 
@@ -102,6 +104,10 @@ export class BookshelfView extends ItemView {
   private isTabletWidth = false;
   private isPhoneWidth = false;
   private readonly detailsCache = new Map<string, ResolvedBookDetails>();
+  private readonly scrollTimers = new Map<HTMLElement, number>();
+  private readonly scrollSyncs = new Map<HTMLElement, () => void>();
+  private lastInspectorBookId: string | null = null;
+  private lastInspectorTab: InspectorTab = "info";
   private detailsSeq = 0;
 
   constructor(
@@ -141,6 +147,8 @@ export class BookshelfView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.clearScrollTimers();
+    this.scrollSyncs.clear();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.contentEl.empty();
@@ -149,6 +157,75 @@ export class BookshelfView extends ItemView {
     this.inspectorEl = null;
     this.scrimEl = null;
     this.statsEl = null;
+  }
+
+  private clearScrollTimers(onlyDetached = false): void {
+    for (const [el, timerId] of this.scrollTimers.entries()) {
+      if (onlyDetached && el.isConnected) continue;
+      const win = el.ownerDocument.defaultView ?? window;
+      win.clearTimeout(timerId);
+      this.scrollTimers.delete(el);
+    }
+    if (onlyDetached) {
+      for (const el of this.scrollSyncs.keys()) {
+        if (!el.isConnected) {
+          this.scrollSyncs.delete(el);
+        }
+      }
+    }
+  }
+
+  private syncAllScrollEdges(): void {
+    this.clearScrollTimers(true);
+    for (const sync of this.scrollSyncs.values()) {
+      sync();
+    }
+  }
+
+  private bindScrollFeedback(
+    el: HTMLElement,
+    axis: "y" | "x",
+    options?: { onState?: (state: ScrollEdgeState) => void }
+  ): void {
+    const sync = () => {
+      const state = computeScrollEdgeState(
+        axis === "y"
+          ? { scrollPos: el.scrollTop, clientSize: el.clientHeight, scrollSize: el.scrollHeight }
+          : { scrollPos: el.scrollLeft, clientSize: el.clientWidth, scrollSize: el.scrollWidth }
+      );
+      if (axis === "y") {
+        el.classList.toggle("has-scroll-top", state.start);
+        el.classList.toggle("has-scroll-bottom", state.end);
+      } else {
+        el.classList.toggle("has-scroll-left", state.start);
+        el.classList.toggle("has-scroll-right", state.end);
+      }
+      options?.onState?.(state);
+    };
+
+    this.scrollSyncs.set(el, sync);
+    el.addEventListener(
+      "scroll",
+      () => {
+        el.classList.add("is-scrolling");
+        const win = el.ownerDocument.defaultView ?? window;
+        const prevTimer = this.scrollTimers.get(el);
+        if (prevTimer !== undefined) win.clearTimeout(prevTimer);
+        const timerId = win.setTimeout(() => {
+          this.scrollTimers.delete(el);
+          el.classList.remove("is-scrolling");
+        }, 700);
+        this.scrollTimers.set(el, timerId);
+        sync();
+      },
+      { passive: true }
+    );
+
+    sync();
+    const win = el.ownerDocument.defaultView ?? window;
+    win.requestAnimationFrame(() => {
+      if (el.isConnected) sync();
+    });
   }
 
   private setupResizeObserver(): void {
@@ -164,9 +241,14 @@ export class BookshelfView extends ItemView {
       this.rootEl.classList.toggle("is-phone", nextPhone);
       this.rootEl.classList.toggle("is-tablet", nextTablet);
       if (modeChanged && this.mainEl) {
+        const mainScrollTop = this.mainEl.scrollTop;
+        const inspectorScrollTop = this.inspectorEl?.scrollTop ?? 0;
         this.renderShell();
         this.renderBody();
+        if (this.mainEl) this.mainEl.scrollTop = mainScrollTop;
+        if (this.inspectorEl) this.inspectorEl.scrollTop = inspectorScrollTop;
       }
+      this.syncAllScrollEdges();
     };
     this.resizeObserver = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect?.width ?? this.rootEl?.clientWidth ?? 0;
@@ -178,10 +260,15 @@ export class BookshelfView extends ItemView {
 
   refresh(): void {
     if (!this.rootEl) return;
+    const mainScrollTop = this.mainEl?.scrollTop ?? 0;
+    const inspectorScrollTop = this.inspectorEl?.scrollTop ?? 0;
     this.detailsCache.clear();
     this.loadEntries();
     this.renderShell();
     this.renderBody();
+    if (this.mainEl) this.mainEl.scrollTop = mainScrollTop;
+    if (this.inspectorEl) this.inspectorEl.scrollTop = inspectorScrollTop;
+    this.syncAllScrollEdges();
   }
 
   private loadEntries(): void {
@@ -213,7 +300,10 @@ export class BookshelfView extends ItemView {
 
   private renderShell(): void {
     if (!this.rootEl) return;
+    this.clearScrollTimers();
+    this.scrollSyncs.clear();
     this.rootEl.empty();
+    this.rootEl.classList.remove("is-main-scrolled");
     this.rootEl.dataset.material = this.plugin.settings.shelfMaterial;
     this.rootEl.classList.toggle("is-phone", Platform.isPhone || this.isPhoneWidth);
     this.rootEl.classList.toggle("is-tablet", !Platform.isPhone && !this.isPhoneWidth && this.isTabletWidth);
@@ -238,7 +328,7 @@ export class BookshelfView extends ItemView {
     });
     searchInput.addEventListener("input", () => {
       this.query = searchInput.value;
-      this.renderBody();
+      this.renderBody({ resetScroll: true });
     });
 
     const picker = this.contentEl.createEl("input", {
@@ -269,12 +359,18 @@ export class BookshelfView extends ItemView {
 
     const body = this.rootEl.createDiv({ cls: "wf-bs-body" });
     this.mainEl = body.createDiv({ cls: "wf-bs-main" });
+    this.bindScrollFeedback(this.mainEl, "y", {
+      onState: (state) => {
+        this.rootEl?.classList.toggle("is-main-scrolled", state.start);
+      },
+    });
     this.scrimEl = body.createDiv({ cls: "wf-bs-scrim" });
     this.scrimEl.addEventListener("click", () => {
       this.drawerOpen = false;
       this.syncDrawerState();
     });
     this.inspectorEl = body.createEl("aside", { cls: "wf-bs-inspector" });
+    this.bindScrollFeedback(this.inspectorEl, "y");
   }
 
   private syncDrawerState(): void {
@@ -292,8 +388,9 @@ export class BookshelfView extends ItemView {
     }
   }
 
-  private renderBody(): void {
+  private renderBody(options?: { resetScroll?: boolean }): void {
     if (!this.mainEl || !this.statsEl) return;
+    const prevScrollTop = options?.resetScroll ? 0 : this.mainEl.scrollTop;
     this.mainEl.empty();
 
     const shelves = this.plugin.getShelves();
@@ -329,7 +426,7 @@ export class BookshelfView extends ItemView {
     });
     allChip.addEventListener("click", () => {
       this.shelfFilter = "all";
-      this.renderBody();
+      this.renderBody({ resetScroll: true });
     });
     for (const s of shelves) {
       const chip = phoneTabs.createEl("button", {
@@ -339,8 +436,13 @@ export class BookshelfView extends ItemView {
       });
       chip.addEventListener("click", () => {
         this.shelfFilter = s.id;
-        this.renderBody();
+        this.renderBody({ resetScroll: true });
       });
+    }
+    this.bindScrollFeedback(phoneTabs, "x");
+    const activeChip = phoneTabs.querySelector<HTMLElement>(".wf-bs-phone-chip.is-active");
+    if (activeChip && phoneTabs.scrollWidth > phoneTabs.clientWidth) {
+      activeChip.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
 
     const addFormatSelect = (parentEl: HTMLElement) => {
@@ -363,7 +465,7 @@ export class BookshelfView extends ItemView {
       }
       fmtSelect.addEventListener("change", () => {
         this.formatFilter = fmtSelect.value as BookFormat | "all";
-        this.renderBody();
+        this.renderBody({ resetScroll: true });
       });
     };
 
@@ -424,7 +526,7 @@ export class BookshelfView extends ItemView {
     });
     allBtn.addEventListener("click", () => {
       this.shelfFilter = "all";
-      this.renderBody();
+      this.renderBody({ resetScroll: true });
     });
     for (const s of shelves) {
       const sBtn = catTabs.createEl("button", {
@@ -434,7 +536,7 @@ export class BookshelfView extends ItemView {
       });
       sBtn.addEventListener("click", () => {
         this.shelfFilter = s.id;
-        this.renderBody();
+        this.renderBody({ resetScroll: true });
       });
     }
 
@@ -482,12 +584,15 @@ export class BookshelfView extends ItemView {
           ghost.addEventListener("click", () => this.openPicker("md"));
         }
 
+        this.bindScrollFeedback(itemsEl, "x");
         tier.createDiv({ cls: "wf-bs-ledge" });
       });
     }
 
+    this.mainEl.scrollTop = prevScrollTop;
     this.renderInspector();
     this.syncDrawerState();
+    this.syncAllScrollEdges();
   }
 
   private renderRecentSection(
@@ -506,6 +611,7 @@ export class BookshelfView extends ItemView {
 
     const grid = desk.createDiv({ cls: "wf-bs-desk-grid" });
     const heroWrap = grid.createDiv({ cls: "wf-bs-desk-hero" });
+    heroWrap.addEventListener("contextmenu", (evt) => this.openBookContextMenu(hero, evt));
 
     const coverBtn = heroWrap.createEl("button", {
       cls: hero.bookId === this.selectedId ? "wf-bs-hero-cover is-selected" : "wf-bs-hero-cover",
@@ -516,6 +622,7 @@ export class BookshelfView extends ItemView {
     coverBtn.addEventListener("click", () => {
       this.selectBook(hero.bookId, true);
     });
+    coverBtn.addEventListener("contextmenu", (evt) => this.openBookContextMenu(hero, evt));
 
     const info = heroWrap.createDiv({ cls: "wf-bs-hero-info" });
     info.createEl("h3", { cls: "wf-bs-hero-title", text: hero.title });
@@ -573,6 +680,7 @@ export class BookshelfView extends ItemView {
         cBtn.addEventListener("click", () => {
           this.selectBook(comp.bookId, true);
         });
+        cBtn.addEventListener("contextmenu", (evt) => this.openBookContextMenu(comp, evt));
       }
     }
   }
@@ -605,6 +713,7 @@ export class BookshelfView extends ItemView {
         }
         this.selectBook(entry.bookId, true);
       });
+      btn.addEventListener("contextmenu", (evt) => this.openBookContextMenu(entry, evt));
       return;
     }
 
@@ -647,6 +756,78 @@ export class BookshelfView extends ItemView {
       }
       this.openSpineId = entry.bookId;
       this.selectBook(entry.bookId, true);
+    });
+    btn.addEventListener("contextmenu", (evt) => this.openBookContextMenu(entry, evt));
+  }
+
+  private openBookContextMenu(entry: ShelfEntry, evt: MouseEvent): void {
+    evt.preventDefault();
+    evt.stopPropagation();
+
+    const menu = new Menu();
+    menu.addItem((item) => item.setTitle(openButtonLabel(entry)).setIcon("book-open").onClick(() => {
+      void this.openEntry(entry);
+    }));
+    menu.addItem((item) => item
+      .setTitle(entry.onDesk ? t("shelf.removeFromRecent") : t("shelf.pinToRecent"))
+      .setIcon(entry.onDesk ? "pin-off" : "pin")
+      .onClick(() => {
+        void this.plugin.updateBookShelfMeta(entry.bookId, { onDesk: !entry.onDesk }).then(() => this.refresh());
+      }));
+    menu.addItem((item) => item.setTitle(t("shelf.editBookDetails")).setIcon("pencil").onClick(() => {
+      this.inspectorTab = "edit";
+      this.selectBook(entry.bookId, true);
+    }));
+
+    const shelves = this.plugin.getShelves();
+    if (shelves.length > 0) {
+      menu.addSeparator();
+      menu.addItem((item) => item.setTitle(t("shelf.categoryLabel")).setIsLabel(true));
+      for (const shelf of [{ id: "", name: t("shelf.unclassified") }, ...shelves]) {
+        menu.addItem((item) => item.setTitle(shelf.name).setChecked(entry.shelfId === shelf.id).onClick(() => {
+          void this.plugin.updateBookShelfMeta(entry.bookId, { shelfId: shelf.id }).then(() => this.refresh());
+        }));
+      }
+    }
+
+    menu.addSeparator();
+    if (entry.fromReadingFolder && !entry.hasRecord) {
+      menu.addItem((item) => item.setTitle(t("shelf.autoIncludedMenu")).setIcon("folder").setDisabled(true));
+    } else {
+      menu.addItem((item) => item
+        .setTitle(entry.fromReadingFolder ? t("shelf.clearShelfRecord") : t("shelf.removeFromShelf"))
+        .setIcon("trash-2")
+        .setWarning(true)
+        .onClick(() => this.promptRemoveBook(entry)));
+    }
+    menu.showAtMouseEvent(evt);
+  }
+
+  private promptRemoveBook(entry: ShelfEntry): void {
+    new RemoveFromShelfModal(this.app, {
+      title: entry.title,
+      fromReadingFolder: entry.fromReadingFolder,
+      readingFolder: this.plugin.settings.readingFolder.trim(),
+      hasHistory: entry.hasHistory,
+      bookmarkCount: entry.bookmarkCount,
+    }, () => {
+      void this.plugin.removeBookFromShelf(entry.bookId).then((removed) => {
+        if (removed) {
+          if (!entry.fromReadingFolder) {
+            this.drawerOpen = false;
+          }
+          new Notice(entry.fromReadingFolder ? t("shelf.clearedRecordNotice") : t("shelf.removedNotice"));
+        }
+        this.refresh();
+      });
+    }).open();
+  }
+
+  private renderAutoIncludedNote(container: HTMLElement, entry: ShelfEntry): void {
+    const source = t("shelf.autoIncludedNote", { folder: this.plugin.settings.readingFolder.trim() });
+    container.createDiv({
+      cls: "wf-bs-insp-auto-note",
+      text: entry.hasRecord ? source : `${source} ${t("shelf.autoIncludedMoveNote")}`,
     });
   }
 
@@ -698,31 +879,38 @@ export class BookshelfView extends ItemView {
 
   private renderInspector(): void {
     if (!this.inspectorEl) return;
+    const entry = this.entries.find((e) => e.bookId === this.selectedId) ?? null;
+    const nextBookId = entry?.bookId ?? null;
+    const sameContext = nextBookId === this.lastInspectorBookId && this.inspectorTab === this.lastInspectorTab;
+    const nextScrollTop = sameContext ? this.inspectorEl.scrollTop : 0;
+    this.lastInspectorBookId = nextBookId;
+    this.lastInspectorTab = this.inspectorTab;
+
     this.inspectorEl.empty();
 
-    this.inspectorEl.createDiv({ cls: "wf-bs-drag-handle" });
+    try {
+      this.inspectorEl.createDiv({ cls: "wf-bs-drag-handle" });
 
-    const head = this.inspectorEl.createDiv({ cls: "wf-bs-insp-head" });
-    head.createSpan({ cls: "wf-bs-kicker", text: t("shelf.detailsTitle") });
-    const entry = this.entries.find((e) => e.bookId === this.selectedId) ?? null;
-    const headRight = head.createDiv({ cls: "wf-bs-insp-head-right" });
-    if (entry) {
-      headRight.createSpan({ cls: "wf-bs-insp-time", text: formatRelativeTime(entry.lastReadAt) });
-    }
-    const closeBtn = headRight.createEl("button", {
-      cls: "wf-bs-link-btn wf-bs-insp-close",
-      text: "×",
-      attr: { type: "button", "aria-label": t("reader.tocClose") },
-    });
-    closeBtn.addEventListener("click", () => {
-      this.drawerOpen = false;
-      this.syncDrawerState();
-    });
+      const head = this.inspectorEl.createDiv({ cls: "wf-bs-insp-head" });
+      head.createSpan({ cls: "wf-bs-kicker", text: t("shelf.detailsTitle") });
+      const headRight = head.createDiv({ cls: "wf-bs-insp-head-right" });
+      if (entry) {
+        headRight.createSpan({ cls: "wf-bs-insp-time", text: formatRelativeTime(entry.lastReadAt) });
+      }
+      const closeBtn = headRight.createEl("button", {
+        cls: "wf-bs-link-btn wf-bs-insp-close",
+        text: "×",
+        attr: { type: "button", "aria-label": t("reader.tocClose") },
+      });
+      closeBtn.addEventListener("click", () => {
+        this.drawerOpen = false;
+        this.syncDrawerState();
+      });
 
-    if (!entry) {
-      this.inspectorEl.createDiv({ cls: "wf-bs-insp-empty", text: t("shelf.detailsEmpty") });
-      return;
-    }
+      if (!entry) {
+        this.inspectorEl.createDiv({ cls: "wf-bs-insp-empty", text: t("shelf.detailsEmpty") });
+        return;
+      }
 
     const seq = ++this.detailsSeq;
     const cached = this.detailsCache.get(entry.bookId);
@@ -733,6 +921,8 @@ export class BookshelfView extends ItemView {
         this.detailsCache.set(entry.bookId, details);
         if (
           record &&
+          // A pending metadata read must not recreate a record the user cleared.
+          this.plugin.getBookRecord(entry.bookId) &&
           (details.extractedBlurb !== record.shelf?.extractedBlurb ||
             details.extractedAuthor !== record.shelf?.extractedAuthor)
         ) {
@@ -824,6 +1014,10 @@ export class BookshelfView extends ItemView {
           this.refresh();
         });
       });
+
+      if (entry.fromReadingFolder) {
+        this.renderAutoIncludedNote(actions, entry);
+      }
       return;
     }
 
@@ -832,6 +1026,7 @@ export class BookshelfView extends ItemView {
         this.inspectorEl.createDiv({ cls: "wf-bs-provenance", text: cached.sourceNote });
       }
       const tocList = this.inspectorEl.createDiv({ cls: "wf-bs-toc-list" });
+      this.bindScrollFeedback(tocList, "y");
       const items = cached?.toc ?? [];
       if (items.length === 0) {
         tocList.createDiv({ cls: "wf-bs-insp-empty", text: t("shelf.tocUnavailable") });
@@ -980,18 +1175,21 @@ export class BookshelfView extends ItemView {
         });
     });
 
+    if (entry.fromReadingFolder && !entry.hasRecord) {
+      this.renderAutoIncludedNote(this.inspectorEl, entry);
+      return;
+    }
+
     const removeBtn = editBtns.createEl("button", {
       cls: "wf-bs-btn-ghost wf-bs-danger",
-      text: t("shelf.removeFromShelf"),
+      text: entry.fromReadingFolder ? t("shelf.clearShelfRecord") : t("shelf.removeFromShelf"),
       attr: { type: "button" },
     });
-    removeBtn.addEventListener("click", () => {
-      void this.plugin.removeBookFromShelf(entry.bookId).then(() => {
-        this.drawerOpen = false;
-        new Notice(t("shelf.removedNotice"));
-        this.refresh();
-      });
-    });
+    removeBtn.addEventListener("click", () => this.promptRemoveBook(entry));
+    } finally {
+      this.inspectorEl.scrollTop = nextScrollTop;
+      this.syncAllScrollEdges();
+    }
   }
 
   private renderEmptyState(parent: HTMLElement): void {

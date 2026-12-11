@@ -1172,12 +1172,15 @@ export default class WaitforitCompanionPlugin extends Plugin {
     await this.saveSettings();
   }
 
-  async removeBookFromShelf(bookId: string): Promise<void> {
+  async removeBookFromShelf(bookId: string): Promise<boolean> {
     const res = removeBookRecord(this.bookRecords, bookId);
-    if (!res.removed) return;
+    if (!res.removed) {
+      return false;
+    }
     this.bookRecords = res.books;
     await this.saveSettings();
     this.refreshBookshelfViews();
+    return true;
   }
 
   importBook(name: string, read: () => Promise<ArrayBuffer>): Promise<void> {

@@ -2,7 +2,47 @@ import { Modal, TFile, TFolder, setIcon, type App } from "obsidian";
 import { t } from "../i18n";
 import type WaitforitCompanionPlugin from "../main";
 import { toBookId } from "../storage";
-import { basenameWithoutExt } from "./shelf-core";
+import { basenameWithoutExt, computeScrollEdgeState } from "./shelf-core";
+
+function bindVerticalListScroll(el: HTMLElement): { sync: () => void; cleanup: () => void } {
+  let idleTimer: number | null = null;
+  const win = el.ownerDocument.defaultView ?? window;
+  const sync = () => {
+    const state = computeScrollEdgeState({
+      scrollPos: el.scrollTop,
+      clientSize: el.clientHeight,
+      scrollSize: el.scrollHeight,
+    });
+    el.classList.toggle("has-scroll-top", state.start);
+    el.classList.toggle("has-scroll-bottom", state.end);
+  };
+  el.addEventListener(
+    "scroll",
+    () => {
+      el.classList.add("is-scrolling");
+      if (idleTimer !== null) win.clearTimeout(idleTimer);
+      idleTimer = win.setTimeout(() => {
+        idleTimer = null;
+        el.classList.remove("is-scrolling");
+      }, 700);
+      sync();
+    },
+    { passive: true }
+  );
+  sync();
+  win.requestAnimationFrame(() => {
+    if (el.isConnected) sync();
+  });
+  return {
+    sync,
+    cleanup: () => {
+      if (idleTimer !== null) {
+        win.clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    },
+  };
+}
 
 type PickerTab = "md" | "collections" | "ebooks";
 
@@ -20,6 +60,7 @@ export class ShelfPickerModal extends Modal {
   private query = "";
   private targetShelfId = "";
   private listEl: HTMLDivElement | null = null;
+  private listScroll: { sync: () => void; cleanup: () => void } | null = null;
   private tabButtons = new Map<PickerTab, HTMLButtonElement>();
 
   constructor(
@@ -91,6 +132,7 @@ export class ShelfPickerModal extends Modal {
     });
 
     this.listEl = contentEl.createDiv({ cls: "wf-bs-picker-list" });
+    this.listScroll = bindVerticalListScroll(this.listEl);
     this.renderList();
     const win = this.containerEl.ownerDocument.defaultView ?? window;
     win.setTimeout(() => input.focus(), 20);
@@ -152,6 +194,7 @@ export class ShelfPickerModal extends Modal {
 
     if (items.length === 0) {
       this.listEl.createDiv({ cls: "wf-bs-picker-empty", text: t("shelf.noMatches") });
+      this.listScroll?.sync();
       return;
     }
 
@@ -176,9 +219,12 @@ export class ShelfPickerModal extends Modal {
         this.close();
       });
     }
+    this.listScroll?.sync();
   }
 
   onClose(): void {
+    this.listScroll?.cleanup();
+    this.listScroll = null;
     this.contentEl.empty();
     this.listEl = null;
     this.tabButtons.clear();
@@ -245,8 +291,71 @@ export class NewShelfModal extends Modal {
   }
 }
 
+export class RemoveFromShelfModal extends Modal {
+  constructor(
+    app: App,
+    private readonly options: {
+      title: string;
+      fromReadingFolder: boolean;
+      readingFolder: string;
+      hasHistory: boolean;
+      bookmarkCount: number;
+    },
+    private readonly onConfirm: () => void
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl, modalEl } = this;
+    const { title, fromReadingFolder, readingFolder } = this.options;
+    modalEl.classList.add("wf-bs-confirm-modal");
+    contentEl.empty();
+
+    contentEl.createEl("h2", {
+      cls: "wf-bs-picker-title",
+      text: t(fromReadingFolder ? "shelf.clearRecordTitle" : "shelf.removeBookTitle", { title }),
+    });
+    contentEl.createEl("p", {
+      cls: "wf-bs-confirm-desc",
+      text: fromReadingFolder
+        ? [
+          t("shelf.autoIncludedNote", { folder: readingFolder }),
+          t("shelf.clearRecordDescription"),
+          t("shelf.clearRecordRemains"),
+          t("shelf.autoIncludedMoveNote"),
+        ].join(" ")
+        : t("shelf.removeBookDescription"),
+    });
+
+    const actions = contentEl.createDiv({ cls: "wf-bs-modal-actions" });
+    const cancelBtn = actions.createEl("button", {
+      cls: "wf-bs-btn-ghost",
+      text: t("anno.noteCancel"),
+      attr: { type: "button" },
+    });
+    const confirmBtn = actions.createEl("button", {
+      cls: "wf-bs-btn-ghost wf-bs-danger",
+      text: fromReadingFolder ? t("shelf.clearShelfRecord") : t("shelf.removeFromShelf"),
+      attr: { type: "button" },
+    });
+
+    cancelBtn.addEventListener("click", () => this.close());
+    confirmBtn.addEventListener("click", () => {
+      this.close();
+      this.onConfirm();
+    });
+    cancelBtn.focus();
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
 export class ManageShelvesModal extends Modal {
   private listEl: HTMLDivElement | null = null;
+  private listScroll: { sync: () => void; cleanup: () => void } | null = null;
 
   constructor(
     app: App,
@@ -297,6 +406,7 @@ export class ManageShelvesModal extends Modal {
     });
 
     this.listEl = contentEl.createDiv({ cls: "wf-bs-cat-manage-list" });
+    this.listScroll = bindVerticalListScroll(this.listEl);
     this.renderList();
 
     const actions = contentEl.createDiv({ cls: "wf-bs-modal-actions" });
@@ -318,6 +428,7 @@ export class ManageShelvesModal extends Modal {
     const shelves = this.plugin.getShelves();
     if (shelves.length === 0) {
       this.listEl.createDiv({ cls: "wf-bs-picker-empty", text: t("shelf.noCategoriesYet") });
+      this.listScroll?.sync();
       return;
     }
 
@@ -380,9 +491,12 @@ export class ManageShelvesModal extends Modal {
         });
       });
     }
+    this.listScroll?.sync();
   }
 
   onClose(): void {
+    this.listScroll?.cleanup();
+    this.listScroll = null;
     this.contentEl.empty();
     this.listEl = null;
   }

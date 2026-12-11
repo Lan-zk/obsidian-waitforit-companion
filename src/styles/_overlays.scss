@@ -173,24 +173,34 @@ button.wf-reader-overlay-close.wf-reader-overlay-close {
 }
 
 /* Use WebKit hairline scrollbars instead of `scrollbar-width: thin` (which forces arrowed Win32 bars on Windows) */
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+:is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop) {
+  overscroll-behavior: contain;
+}
+
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
   background-color: transparent;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-track {
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-track,
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-corner {
   background-color: transparent;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb-bg, color-mix(in srgb, currentColor 18%, transparent));
-  border: 0;
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 16%, transparent));
+  border: 2px solid transparent;
   border-radius: 0;
+  background-clip: content-box;
 }
 
-body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body)::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scrollbar-active-thumb-bg, color-mix(in srgb, currentColor 32%, transparent));
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-active-thumb-bg, color-mix(in oklch, var(--wf-ink, currentColor) 36%, transparent));
+}
+
+body:not(.native-scrollbars) :is(.wf-reader-toc-list, .wf-toc-list, .wf-reader-fn-pop-body, .wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list, .wf-reader-aa-pop)::-webkit-scrollbar-thumb:active {
+  background-color: var(--wf-ink, currentColor);
 }
 
 .wf-reader-fn-pop-body > :first-child {
@@ -741,13 +751,4 @@ body.e-ink :is(.wf-reader-aa-pop, .wf-lightbox, .wf-reader-mentions) {
   box-shadow: none;
   transition: none;
   animation: none;
-}
-
-:is(.wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list)::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-:is(.wf-anno-drawer-list, .wf-reader-mentions-list, .wf-toc-bookmarks-list)::-webkit-scrollbar-thumb {
-  background-color: color-mix(in oklch, var(--text-faint) 35%, transparent);
 }

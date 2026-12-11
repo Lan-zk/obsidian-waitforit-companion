@@ -1,6 +1,6 @@
 {
   "name": "obsidian-waitforit-companion",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "Companion plugin for the Waitforit theme: book reader with page curl, left-edge ink-rail outline, split Latin/CJK fonts, Tufte sidenotes, and 24fps WebGL2 Meadow",

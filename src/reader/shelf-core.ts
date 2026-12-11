@@ -18,6 +18,8 @@ export interface ShelfEntry {
   progressPct: number;
   lastReadAt: number;
   hasHistory: boolean;
+  fromReadingFolder: boolean;
+  hasRecord: boolean;
   bookmarkCount: number;
   annotationCount: number;
   shelfId: string;
@@ -132,6 +134,9 @@ export function buildShelfEntries(params: {
       progressPct: computeRecordProgressPct(rec),
       lastReadAt: rec.lastReadAt || rec.position?.updatedAt || 0,
       hasHistory: Boolean(rec.position) || rec.lastReadAt > 0,
+      fromReadingFolder: Boolean(cleanFolder) && parsed.kind === "file" && format === "md"
+        && isPathInsideFolder(parsed.path, cleanFolder),
+      hasRecord: true,
       bookmarkCount: rec.bookmarks.length,
       annotationCount: rec.stats?.annotationCount ?? 0,
       shelfId: shelfMeta?.shelfId?.trim() || "",
@@ -163,6 +168,8 @@ export function buildShelfEntries(params: {
         progressPct: 0,
         lastReadAt: 0,
         hasHistory: false,
+        fromReadingFolder: format === "md",
+        hasRecord: false,
         bookmarkCount: 0,
         annotationCount: 0,
         shelfId: "",
@@ -241,4 +248,28 @@ export function groupEntriesByShelves(
   }
 
   return groups;
+}
+
+export interface ScrollEdgeState {
+  start: boolean;
+  end: boolean;
+}
+
+/**
+ * Compute whether a scrollable container has overflowing content before/after the current viewport.
+ */
+export function computeScrollEdgeState(params: {
+  scrollPos: number;
+  clientSize: number;
+  scrollSize: number;
+  threshold?: number;
+}): ScrollEdgeState {
+  const threshold = params.threshold ?? 4;
+  if (params.clientSize <= 0 || params.scrollSize <= params.clientSize + threshold) {
+    return { start: false, end: false };
+  }
+  return {
+    start: params.scrollPos > threshold,
+    end: params.scrollPos + params.clientSize < params.scrollSize - threshold,
+  };
 }
