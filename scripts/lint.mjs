@@ -217,6 +217,8 @@ export function lintSourceText(filePath, rawSource) {
     { re: /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/g, message: "Unsafe HTML string injection is disallowed; use createEl/createDiv/setText" },
     { re: /\bsetDynamicTooltip\b/g, message: "Deprecated setDynamicTooltip is disallowed; use declarative settings or standard tooltips" },
     { re: /\bfetch\s*\(|\bXMLHttpRequest\b|\brequestUrl\b|\bWebSocket\b/g, message: "Network calls are disallowed in Waitforit Companion (offline-only plugin)" },
+    { re: /\bcreateEl\s*\(\s*["'`]style["'`]|\bcreateElement\s*\(\s*["'`](?:style|link)["'`]/g, message: "Creating <style>/<link> elements is rejected by the Obsidian community scan; ship CSS in styles.css and drive it with classes or setCssProps" },
+    { re: /\bglobalThis\b/g, message: "globalThis is rejected by the Obsidian community scan; use window or activeWindow (popout-window compatible)" },
     { re: /\bconsole\.log\s*\(/g, message: "Stray console.log() is disallowed in src/" },
   ];
 
@@ -442,6 +444,15 @@ const REQUIRED_COMPANION_CSS_CONTRACT = [
   "body.e-ink",
 ];
 
+// Obsidian only downloads manifest.json, main.js, styles.css; extra files in the release dir get flagged.
+export function lintReleaseScript(rawSource) {
+  const errors = [];
+  if (/path\.join\(\s*outDir\s*,\s*["'`][^"'`]*(?:SHA256|sums?|checksum)[^"'`]*["'`]/i.test(rawSource)) {
+    errors.push("scripts/release.mjs: checksum files must not be written into the per-tag release asset directory (extra unsupported release files)");
+  }
+  return errors;
+}
+
 export async function lintRepo(root = ROOT) {
   const errors = [];
   const warnings = [];
@@ -451,6 +462,11 @@ export async function lintRepo(root = ROOT) {
     const rel = path.relative(root, file);
     const raw = fs.readFileSync(file, "utf8");
     errors.push(...lintSourceText(rel, raw));
+  }
+
+  const releaseScript = path.join(root, "scripts", "release.mjs");
+  if (fs.existsSync(releaseScript)) {
+    errors.push(...lintReleaseScript(fs.readFileSync(releaseScript, "utf8")));
   }
 
   const i18nPath = path.join(srcDir, "i18n.ts");
@@ -558,11 +574,25 @@ function runSelfTest() {
       code: 'void fetch("https://example.com");',
     },
     {
+      name: "dynamic <style> element",
+      file: "src/test.ts",
+      code: 'const s = head.createEl("style");',
+    },
+    {
+      name: "globalThis usage",
+      file: "src/test.ts",
+      code: 'const g = globalThis as { moment?: unknown };',
+    },
+    {
       name: "stray console.log()",
       file: "src/test.ts",
       code: 'console.log("debug");',
     },
   ];
+
+  if (lintReleaseScript('fs.writeFileSync(path.join(outDir, "SHA256SUMS.txt"), x);').length === 0) {
+    throw new Error("[lint:self-test] failed to catch: checksum file in release asset dir");
+  }
 
   for (const tc of badCases) {
     const errs = lintSourceText(tc.file, tc.code);

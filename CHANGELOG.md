@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- **Community scan fixes**: Replaced the runtime-injected `<style>` element in preset fallback with `setCssProps`, replaced `globalThis` with `window`, stopped shipping `SHA256SUMS.txt` as a release asset, and added lint rules plus self-tests for all three.
+
 ## 0.6.1
 
 - **Bookshelf Removal & Context Menu**: Added a native right-click context menu on Bookshelf cards, 3D spines, and recent-reading tiles (open, pin/unpin recent, edit details, quick-switch shelf category, and remove/clear record), plus a confirmation modal (`RemoveFromShelfModal`) that prevents accidental deletion and clarifies that vault files are preserved.

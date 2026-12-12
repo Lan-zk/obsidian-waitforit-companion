@@ -931,7 +931,7 @@ export function resolveLocale(candidates: Array<string | null | undefined>): Loc
 
 export function detectLocale(): Locale {
   if (localeOverride) return localeOverride;
-  const g = globalThis as {
+  const g = (typeof window === "undefined" ? {} : window) as unknown as {
     moment?: { locale?: () => string };
     localStorage?: { getItem?: (key: string) => string | null };
     navigator?: { language?: string };

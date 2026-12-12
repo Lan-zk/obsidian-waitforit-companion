@@ -133,27 +133,24 @@ export function companionPresetSettings(preset: WaitforitPreset) {
 
 export class PresetFallback {
   private readonly ownedClasses = new WeakMap<HTMLElement, string[]>();
-  private readonly styles = new WeakMap<HTMLElement, HTMLStyleElement>();
+  private readonly cssProps = new WeakMap<HTMLElement, string[]>();
 
   apply(body: HTMLElement, preset: WaitforitPreset | ""): void {
     this.ownedClasses.get(body)?.forEach((cls) => body.classList.remove(cls));
     this.ownedClasses.delete(body);
-    if (!preset) {
-      this.styles.get(body)?.remove();
-      this.styles.delete(body);
-      return;
-    }
+    this.clearCssProps(body);
+    if (!preset) return;
 
     const values = presetValues(preset);
     const classes: string[] = [];
-    const variables = ["--file-line-width: var(--wf-main-width);"];
+    const variables: Record<string, string> = { "--file-line-width": "var(--wf-main-width)" };
     for (const [key, value] of Object.entries(values)) {
       if (key === "wf-focus-mode") {
         continue; // Companion's focus command owns this class.
       }
       if (typeof value === "number") {
         const unit = key === "line-height-normal" ? "" : key === "wf-hl-strength" ? "%" : "rem";
-        variables.push(`--${key}: ${value}${unit};`);
+        variables[`--${key}`] = `${value}${unit}`;
       } else if (typeof value === "string") {
         classes.push(value);
       } else if (value) {
@@ -164,12 +161,17 @@ export class PresetFallback {
     body.classList.add(...added);
     this.ownedClasses.set(body, added);
 
-    const sheet = this.styles.get(body) ?? body.ownerDocument.head.createEl("style");
-    sheet.textContent = `:where(body).wf-companion-preset { ${variables.join(" ")} }`;
+    body.setCssProps(variables);
+    this.cssProps.set(body, Object.keys(variables));
     if (!body.classList.contains("wf-companion-preset")) {
       body.classList.add("wf-companion-preset");
       added.push("wf-companion-preset");
     }
-    this.styles.set(body, sheet);
+  }
+
+  private clearCssProps(body: HTMLElement): void {
+    const names = this.cssProps.get(body);
+    if (names) body.setCssProps(Object.fromEntries(names.map((name) => [name, ""])));
+    this.cssProps.delete(body);
   }
 }

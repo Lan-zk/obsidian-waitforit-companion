@@ -26,5 +26,5 @@ for (const name of files) {
   const hash = crypto.createHash("sha256").update(fs.readFileSync(dest)).digest("hex");
   sums.push(`${hash}  ${name}`);
 }
-fs.writeFileSync(path.join(outDir, "SHA256SUMS.txt"), sums.join("\n") + "\n", "utf8");
+fs.writeFileSync(path.join(ROOT, "dist", "release", `${tagArg}.SHA256SUMS.txt`), sums.join("\n") + "\n", "utf8");
 console.log(`[release] staged ${tagArg} in ${path.relative(ROOT, outDir)}`);

@@ -106,13 +106,14 @@ function classList(...initial) {
 }
 
 test("standalone presets remove their previous classes and variables without clearing host classes", () => {
-  let sheet;
+  const props = {};
   const body = {
     classList: classList("wf-no-grain"),
-    ownerDocument: { head: { createEl: () => (sheet = {
-      textContent: "",
-      remove() { this.removed = true; },
-    }) } },
+    setCssProps(values) {
+      for (const [k, v] of Object.entries(values)) {
+        if (v === "") delete props[k]; else props[k] = v;
+      }
+    },
   };
   const fallback = new presets.PresetFallback();
   fallback.apply(body, "04-eink-monochrome");
@@ -121,11 +122,11 @@ test("standalone presets remove their previous classes and variables without cle
   fallback.apply(body, "05-academic-density");
   assert.equal(body.classList.contains("e-ink"), false);
   assert.equal(body.classList.contains("wf-no-grain"), true);
-  assert.match(sheet.textContent, /--wf-main-width: 46rem/);
+  assert.equal(props["--wf-main-width"], "46rem");
   fallback.apply(body, "");
   assert.equal(body.classList.contains("wf-companion-preset"), false);
   assert.equal(body.classList.contains("wf-no-grain"), true);
-  assert.equal(sheet.removed, true);
+  assert.deepEqual(props, {});
 });
 
 test("properties only collapse once, preserve manual changes, and restore plugin-owned boxes", () => {
