@@ -8,6 +8,7 @@ import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
 import { createTypewriterFocusExtension, wfRefreshEditorDecorations } from "./editor/typewriter-focus";
+import { ZenModeController } from "./editor/zen-mode";
 import { MarginaliaReference } from "./editor/marginalia-reference";
 import {
   closeInlineFootnoteQuickEdit,
@@ -76,6 +77,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
   private markdownToc: MarkdownTocController | null = null;
   private readingAnnotations: ReadingAnnotationController | null = null;
   private readingLightbox: PaperLightbox | null = null;
+  private zenMode: ZenModeController | null = null;
   private marginaliaReference: MarginaliaReference | null = null;
   private readonly injectedHeaderActions = new WeakMap<MarkdownView, HTMLElement>();
   private readonly injectedAnnotationActions = new WeakMap<MarkdownView, HTMLElement>();
@@ -146,6 +148,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
     });
 
     this.sidenotes = new SidenoteManager(this.app);
+    this.zenMode = new ZenModeController(this);
     this.readingLightbox = new PaperLightbox();
     const bindLightboxDoc = (doc: Document) => {
       this.registerDomEvent(doc, "click", (evt: MouseEvent) => {
@@ -425,6 +428,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
       id: "toggle-typewriter-mode",
       name: t("cmd.toggleTypewriter"),
       callback: async () => {
+        const doc = this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.ownerDocument ?? document;
+        if (this.zenMode?.toggleSessionTypewriter(doc)) return;
         this.settings.typewriterMode = !this.settings.typewriterMode;
         await this.saveSettings();
         this.syncWritingModes();
@@ -435,9 +440,51 @@ export default class WaitforitCompanionPlugin extends Plugin {
       id: "toggle-paragraph-focus",
       name: t("cmd.toggleParagraphFocus"),
       callback: async () => {
+        const doc = this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.ownerDocument ?? document;
+        if (this.zenMode?.toggleSessionParaFocus(doc)) return;
         this.settings.paragraphFocus = !this.settings.paragraphFocus;
         await this.saveSettings();
         this.syncWritingModes();
+      },
+    });
+
+    this.addCommand({
+      id: "toggle-zen-mode",
+      name: t("cmd.toggleZenMode"),
+      checkCallback: (checking: boolean) => {
+        if (Platform.isMobile) return false;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        if (!checking) this.zenMode?.toggle(view.leaf);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "enter-zen-with-adjacent",
+      name: t("cmd.enterZenWithSplit"),
+      checkCallback: (checking: boolean) => {
+        if (Platform.isMobile) return false;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        const doc = view.containerEl.ownerDocument;
+        if (this.zenMode?.isActiveInDoc(doc)) return false;
+        if (!checking) this.zenMode?.enterWithAdjacentPicker(view.leaf);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "zen-split-view",
+      name: t("cmd.zenSplitView"),
+      checkCallback: (checking: boolean) => {
+        if (Platform.isMobile) return false;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        const doc = view.containerEl.ownerDocument;
+        if (!this.zenMode?.isActiveInDoc(doc) || this.zenMode.getLeafCountInDoc(doc) > 1) return false;
+        if (!checking) this.zenMode.openSplitPicker(view.leaf);
+        return true;
       },
     });
 
@@ -570,6 +617,29 @@ export default class WaitforitCompanionPlugin extends Plugin {
                 void this.addBookToShelf(`file:${abstractFile.path}`, abstractFile.basename);
               });
           });
+          if (!Platform.isMobile) {
+            const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+            const activeDoc = activeView?.containerEl.ownerDocument ?? document;
+            if (this.zenMode?.isActiveInDoc(activeDoc)) {
+              menu.addItem((item) => {
+                item
+                  .setTitle(t("zen.openInOtherPane"))
+                  .setIcon("columns-2")
+                  .onClick(() => {
+                    void this.zenMode?.openFileInOtherPane(abstractFile, activeView?.leaf);
+                  });
+              });
+            } else if (activeView) {
+              menu.addItem((item) => {
+                item
+                  .setTitle(t("action.enterZen"))
+                  .setIcon("maximize-2")
+                  .onClick(() => {
+                    this.zenMode?.enter(activeView.leaf);
+                  });
+              });
+            }
+          }
           return;
         }
         if (ext === "pdf" || ext === "epub" || ext === "txt") {
@@ -601,17 +671,29 @@ export default class WaitforitCompanionPlugin extends Plugin {
       this.app.workspace.on("layout-change", () => {
         this.syncReadingProperties();
         this.scrollFade?.scheduleRefreshAll();
+        this.zenMode?.handleLayoutChange();
         this.syncMarkdownHeaderActions();
         this.syncActiveReaderBodyClass();
       })
     );
     this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => {
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        this.zenMode?.handleActiveLeafChange(leaf);
         this.scrollFade?.scheduleRefreshAll();
         this.syncMarkdownHeaderActions();
         this.syncActiveReaderBodyClass();
         this.marginaliaReference?.clear();
         closeInlineFootnoteQuickEdit();
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        if (file instanceof TFile) this.zenMode?.handleVaultModify(file);
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("create", (file) => {
+        if (file instanceof TFile) this.zenMode?.handleVaultCreate(file);
       })
     );
     this.registerEvent(
@@ -643,6 +725,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
     }
     this.meadow?.destroy();
     this.meadow = null;
+    this.zenMode?.destroy();
+    this.zenMode = null;
     this.scrollFade?.destroy();
     this.scrollFade = null;
     this.markdownToc?.destroy();
@@ -846,6 +930,8 @@ export default class WaitforitCompanionPlugin extends Plugin {
       let twBtn = this.injectedTypewriterActions.get(view);
       if (!twBtn || !twBtn.isConnected) {
         twBtn = view.addAction("keyboard", t("action.toggleTypewriter"), () => {
+          const doc = view.containerEl.ownerDocument;
+          if (this.zenMode?.toggleSessionTypewriter(doc)) return;
           this.settings.typewriterMode = !this.settings.typewriterMode;
           void this.saveSettings().then(() => {
             this.syncWritingModes();
@@ -875,9 +961,11 @@ export default class WaitforitCompanionPlugin extends Plugin {
       annBtn.classList.toggle("is-active", activeAnn);
       annBtn.setAttribute("aria-pressed", activeAnn ? "true" : "false");
 
-      const activeTw = this.settings.typewriterMode;
+      const activeTw = this.zenMode?.getSessionForDoc(view.containerEl.ownerDocument)?.sessionTypewriter ??
+        this.settings.typewriterMode;
       twBtn.classList.toggle("is-active", activeTw);
       twBtn.setAttribute("aria-pressed", activeTw ? "true" : "false");
+      this.zenMode?.syncHeaderActions(view);
     }
   }
 
@@ -915,6 +1003,11 @@ export default class WaitforitCompanionPlugin extends Plugin {
   /** Syncs typewriter / paragraph focus body classes and refreshes open editors. */
   syncWritingModes(): void {
     this.forEachWorkspaceBody((body) => {
+      const doc = body.ownerDocument;
+      if (this.zenMode?.isActiveInDoc(doc)) {
+        this.zenMode.syncBodyClassesForDoc(doc);
+        return;
+      }
       body.classList.toggle("wf-typewriter-mode", this.settings.typewriterMode);
       body.classList.toggle("wf-para-focus", this.settings.paragraphFocus);
     });
@@ -969,6 +1062,7 @@ export default class WaitforitCompanionPlugin extends Plugin {
 
   syncReaderSidebars(): void {
     if (!this.sidebarLayoutReady) return;
+    if (this.zenMode?.isActiveInDoc(document)) return;
     const shouldCollapse = this.focusMode || (this.settings.autoCollapseSidebarsInReader &&
       this.app.workspace.getActiveViewOfType(BookReaderView) !== null);
     if (!shouldCollapse) {

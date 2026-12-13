@@ -1,6 +1,7 @@
 import { RangeSetBuilder, StateEffect, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { Platform } from "obsidian";
+import { shouldPauseParagraphFocus, shouldTriggerTypewriter } from "./zen-core";
 
 /** StateEffect to force re-evaluation of typewriter/paragraph-focus/LP-footnote decorations. */
 export const wfRefreshEditorDecorations = StateEffect.define<void>();
@@ -37,6 +38,13 @@ function motionAllowed(view: EditorView): boolean {
   return !win?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 }
 
+function isFindOpenInLeaf(view: EditorView): boolean {
+  const container = view.dom.closest(".workspace-leaf-content");
+  if (!container) return false;
+  const search = container.querySelector(".document-search-container");
+  return search instanceof HTMLElement && search.offsetParent !== null;
+}
+
 /** CM6 extension: IME-safe typewriter centering and active-paragraph focus decoration. */
 export function createTypewriterFocusExtension(): Extension {
   const activeLine = Decoration.line({ class: "wf-para-active" });
@@ -45,10 +53,17 @@ export function createTypewriterFocusExtension(): Extension {
     class {
       decorations: DecorationSet = Decoration.none;
       private raf: number | null = null;
+      private userScrolledAway = false;
       private readonly view: EditorView;
+      private readonly onScrollIntent: () => void;
 
       constructor(view: EditorView) {
         this.view = view;
+        this.onScrollIntent = () => {
+          this.userScrolledAway = true;
+        };
+        view.scrollDOM.addEventListener("wheel", this.onScrollIntent, { passive: true });
+        view.scrollDOM.addEventListener("pointerdown", this.onScrollIntent, { passive: true });
         this.decorations = this.build(view);
       }
 
@@ -59,33 +74,81 @@ export function createTypewriterFocusExtension(): Extension {
         if (update.docChanged || update.selectionSet || update.viewportChanged || refresh) {
           this.decorations = this.build(update.view);
         }
+
+        const doc = update.state.doc;
+        const sel = update.state.selection.main;
+        const fromLine = doc.lineAt(sel.from).number;
+        const toLine = doc.lineAt(sel.to).number;
+        const fromPara = findParagraphLineRange((n) => doc.line(n).text, doc.lines, fromLine);
+        const toPara = findParagraphLineRange((n) => doc.line(n).text, doc.lines, toLine);
+        const multiParagraphSelection = fromPara.from !== toPara.from;
+        const findOpen = isFindOpenInLeaf(update.view);
+
+        const isUserInput = update.transactions.some(
+          (tr) => tr.isUserEvent("input") || tr.isUserEvent("delete")
+        );
         const pointerSelect = update.transactions.some((tr) => tr.isUserEvent("select.pointer"));
-        if ((update.selectionSet || update.docChanged) && !update.view.composing && !pointerSelect) {
+
+        if (
+          shouldTriggerTypewriter({
+            docChanged: update.docChanged,
+            isUserInput,
+            composing: update.view.composing,
+            pointerSelect,
+            multiParagraphSelection,
+            findOpen,
+          })
+        ) {
+          this.userScrolledAway = false;
           this.scheduleCenter(update.view);
         }
       }
 
       private build(view: EditorView): DecorationSet {
-        if (!bodyHas(view, "wf-para-focus")) return Decoration.none;
+        if (!bodyHas(view, "wf-para-focus")) {
+          view.dom.classList.remove("wf-para-focus-paused");
+          return Decoration.none;
+        }
         const doc = view.state.doc;
-        const head = view.state.selection.main.head;
-        const lineNo = doc.lineAt(head).number;
-        const range = findParagraphLineRange((n) => doc.line(n).text, doc.lines, lineNo);
+        const sel = view.state.selection.main;
+        const fromLine = doc.lineAt(sel.from).number;
+        const toLine = doc.lineAt(sel.to).number;
+        const fromPara = findParagraphLineRange((n) => doc.line(n).text, doc.lines, fromLine);
+        const toPara = findParagraphLineRange((n) => doc.line(n).text, doc.lines, toLine);
+        const findOpen = isFindOpenInLeaf(view);
+
+        if (
+          shouldPauseParagraphFocus({
+            fromParaStart: fromPara.from,
+            toParaStart: toPara.from,
+            findOpen,
+          })
+        ) {
+          view.dom.classList.add("wf-para-focus-paused");
+          return Decoration.none;
+        }
+
+        view.dom.classList.remove("wf-para-focus-paused");
         const builder = new RangeSetBuilder<Decoration>();
-        for (let n = range.from; n <= range.to; n++) {
+        for (let n = fromPara.from; n <= fromPara.to; n++) {
           builder.add(doc.line(n).from, doc.line(n).from, activeLine);
         }
         return builder.finish();
       }
 
       private scheduleCenter(view: EditorView): void {
-        if (Platform.isMobile || !motionAllowed(view) || !bodyHas(view, "wf-typewriter-mode") || this.raf !== null) {
+        if (
+          Platform.isMobile ||
+          !motionAllowed(view) ||
+          !bodyHas(view, "wf-typewriter-mode") ||
+          this.raf !== null
+        ) {
           return;
         }
         const win = view.dom.ownerDocument.defaultView ?? window;
         this.raf = win.requestAnimationFrame(() => {
           this.raf = null;
-          if (view.composing || !view.hasFocus) return;
+          if (view.composing || !view.hasFocus || this.userScrolledAway) return;
           const head = view.state.selection.main.head;
           const coords = view.coordsAtPos(head);
           if (!coords) return;
@@ -99,6 +162,8 @@ export function createTypewriterFocusExtension(): Extension {
       }
 
       destroy(): void {
+        this.view.scrollDOM.removeEventListener("wheel", this.onScrollIntent);
+        this.view.scrollDOM.removeEventListener("pointerdown", this.onScrollIntent);
         if (this.raf !== null) {
           (this.view.dom.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.raf);
           this.raf = null;

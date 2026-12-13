@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- **Zen Mode (Desktop)**: Added per-window **Zen Mode** (`toggle-zen-mode`, `enter-zen-with-adjacent`, `zen-split-view`) with Waitforit's side Wave Ink-Rail TOC preserved, direct on-page Read/Edit, Typewriter, Paragraph Focus, Split View, Close Pane, and Exit controls, safe frameless macOS & Windows/Linux titlebar insets, ink-underline active toggles, Reading-to-Editing selected-sentence-end cursor anchoring, `Esc` priority unwinding, and clean workspace/sidebar restoration.
+- **Typewriter & Paragraph Focus Upgrades**: Typewriter scrolling now centers only on real user text input/deletion and pauses cleanly on manual wheel/pointer scroll, multi-paragraph selection, in-note Find, or IME composition; inside Zen Mode both toggles stay session-scoped without mutating global settings.
+
 ## 0.6.2
 
 - **Community scan fixes**: Replaced the runtime-injected `<style>` element in preset fallback with `setCssProps`, replaced `globalThis` with `window`, stopped shipping `SHA256SUMS.txt` as a release asset, and added lint rules plus self-tests for all three.
