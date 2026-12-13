@@ -210,7 +210,7 @@ function collectSurroundingContext(
 }
 
 function detectMarkColor(markEl: Element): HighlightColor {
-  const attr = markEl.getAttribute("data-highlight");
+  const attr = markEl.getAttribute("data-highlight") ?? markEl.getAttribute("data-color");
   if (
     attr === "red" ||
     attr === "orange" ||
@@ -240,9 +240,9 @@ function inspectDomFormatting(
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement;
 
-  const enclosingMark = anchorEl?.closest("mark:not(.wf-reader-hit)") ?? null;
+  const enclosingMark = anchorEl?.closest('mark:not(.wf-reader-hit):not([data-kind="underline"]):not([data-kind="note"])') ?? null;
   let domHighlightColor: HighlightColor | null = enclosingMark ? detectMarkColor(enclosingMark) : null;
-  let domHasUnderline = Boolean(anchorEl?.closest("u"));
+  let domHasUnderline = Boolean(anchorEl?.closest('u, [data-kind="underline"]'));
 
   if (!domHighlightColor || !domHasUnderline) {
     const walker = containerEl.ownerDocument.createTreeWalker(
@@ -252,10 +252,10 @@ function inspectDomFormatting(
     let el: Node | null;
     while ((el = walker.nextNode())) {
       if (!(el instanceof Element) || !range.intersectsNode(el)) continue;
-      if (!domHighlightColor && el.tagName === "MARK" && !el.classList.contains("wf-reader-hit")) {
+      if (!domHighlightColor && el.matches('mark:not(.wf-reader-hit):not([data-kind="underline"]):not([data-kind="note"])')) {
         domHighlightColor = detectMarkColor(el);
       }
-      if (!domHasUnderline && el.tagName === "U") {
+      if (!domHasUnderline && (el.tagName === "U" || el.getAttribute("data-kind") === "underline")) {
         domHasUnderline = true;
       }
     }

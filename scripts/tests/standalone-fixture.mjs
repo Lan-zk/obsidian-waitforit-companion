@@ -38,6 +38,8 @@ export async function mount({ phone, dark, minimal }) {
 
   const file = new TFile("Field notes");
   const other = new TFile("Second volume");
+  other.extension = "canvas";
+  other.path = "Books/Second volume.canvas";
   const files = [file, other];
   const text = ["Opening", "Fieldwork", "Afterword"].map((title) =>
     `# ${title}\n\n${Array.from({ length: 18 }, () =>
@@ -48,7 +50,8 @@ export async function mount({ phone, dark, minimal }) {
   const app = {
     vault: {
       on() {},
-      getMarkdownFiles: () => files,
+      getFiles: () => files,
+      getMarkdownFiles: () => [file],
       getAbstractFileByPath: findFile,
       getFileByPath: findFile,
       cachedRead: async () => text,
@@ -68,10 +71,11 @@ export async function mount({ phone, dark, minimal }) {
       shelfViewMode: "front",
       annotationToolbarExpanded: true,
     },
-    getRecentBooks: () => files.map(({ basename, path }) => ({
-      bookId: `file:${path}`, title: basename, lastReadAt: 100, bookmarks: [], shelf: { addedAt: 100 },
+    getRecentBooks: () => files.map(({ basename, path, extension }) => ({
+      bookId: `${extension === "canvas" ? "canvas" : "file"}:${path}`, title: basename, lastReadAt: 100, bookmarks: [], shelf: { addedAt: 100 },
     })),
     getShelves: () => [],
+    detachedStore: () => ({ list: async () => [] }),
     getBookRecord: () => null,
     getReadingPosition: () => null,
     getBookBookmarks: () => [],

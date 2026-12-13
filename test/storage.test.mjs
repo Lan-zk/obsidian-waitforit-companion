@@ -20,6 +20,8 @@ async function loadStorageModule() {
 }
 
 const DEFAULT_TEST_SETTINGS = {
+  noteWritePolicy: "readonly",
+  syncFrontmatterStatus: false,
   waitforitPreset: "",
   autoCollapsePropertiesInReadingView: false,
   enableMeadow: true,

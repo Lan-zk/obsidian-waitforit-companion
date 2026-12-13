@@ -63,27 +63,82 @@ export function anchorSourceText(markdown: string): string {
   );
 }
 
+// Each folded UTF-16 unit retains its offset in the caller's text.
+function foldAnchorText(text: string): { value: string; offsets: number[] } {
+  let value = "";
+  const offsets: number[] = [];
+  const marks: Record<string, string> = { "“": '"', "”": '"', "‘": "'", "’": "'", "。": "." };
+  for (let i = 0; i < text.length; i++) {
+    let ch = text[i];
+    if (/\s/.test(ch)) {
+      if (value.endsWith(" ")) {
+        continue;
+      }
+      ch = " ";
+    } else if (/[！-～]/.test(ch)) {
+      ch = String.fromCharCode(ch.charCodeAt(0) - 0xfee0);
+    } else {
+      ch = marks[ch] ?? ch;
+    }
+    value += ch;
+    offsets.push(i);
+  }
+  return { value, offsets };
+}
+
 /** Finds the occurrence of `anchor.quote` with strongest `prefix` overlap and closest `hint`. */
 export function anchorMatch(text: string, anchor: TextAnchor, hint = 0): AnchorMatchResult | null {
   if (!anchor || typeof anchor.quote !== "string" || !anchor.quote || anchor.quote.length > 200) {
     return null;
   }
   let best: AnchorMatchResult | null = null;
-  let start = text.indexOf(anchor.quote);
   const prefix = typeof anchor.prefix === "string" ? anchor.prefix.slice(-48) : "";
   const denom = Math.max(1, text.length);
 
-  while (start >= 0) {
+  const consider = (start: number): void => {
     let context = 0;
     for (let k = 1; k <= prefix.length && start >= k; k++) {
-      if (text[start - k] !== prefix[prefix.length - k]) break;
+      if (text[start - k] !== prefix[prefix.length - k]) {
+        break;
+      }
       context++;
     }
     const distance = Math.abs(start / denom - hint);
     if (!best || context > best.context || (context === best.context && distance < best.distance)) {
       best = { start, context, distance };
     }
-    start = text.indexOf(anchor.quote, start + 1);
+  };
+
+  for (let i = text.indexOf(anchor.quote); i >= 0; i = text.indexOf(anchor.quote, i + 1)) {
+    consider(i);
+  }
+  if (best) {
+    return best;
+  }
+
+  const folded = foldAnchorText(text);
+  const quote = foldAnchorText(anchor.quote).value;
+  for (let i = folded.value.indexOf(quote); i >= 0; i = folded.value.indexOf(quote, i + 1)) {
+    consider(folded.offsets[i]);
+  }
+  if (best || quote.length < 16) {
+    return best;
+  }
+
+  // Allow small edits between stable ends, including overlap for short quotes.
+  const head = quote.slice(0, 14);
+  const tail = quote.slice(-14);
+  for (let i = folded.value.indexOf(head); i >= 0; i = folded.value.indexOf(head, i + 1)) {
+    const expected = i + quote.length - tail.length;
+    const windowStart = Math.max(i, expected - 6);
+    const vicinity = folded.value.slice(windowStart, expected + 6 + tail.length);
+    const suffix = vicinity.indexOf(tail);
+    if (suffix >= 0) {
+      const end = folded.offsets[windowStart + suffix + tail.length - 1] + 1;
+      if (!/\n\s*\n|\u2029/.test(text.slice(folded.offsets[i], end))) {
+        consider(folded.offsets[i]);
+      }
+    }
   }
   return best;
 }

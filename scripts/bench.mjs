@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -58,6 +59,14 @@ function ms(fn) {
 }
 
 async function benchNode() {
+  const bundle = path.join(ROOT, "main.js");
+  if (fs.existsSync(bundle)) {
+    const code = fs.readFileSync(bundle, "utf8");
+    const elapsed = ms(() => new vm.Script(code));
+    console.log(`[bench] main.js parse: ${elapsed.toFixed(2)} ms (${(Buffer.byteLength(code) / 1024).toFixed(2)} KB)`);
+    assert.ok(elapsed <= 50, "main.js parse exceeded 50 ms");
+  }
+
   const chapters = await loadPureModule("src/reader/chapters.ts");
   const search = await loadPureModule("src/reader/search.ts");
   const annotations = await loadPureModule("src/reader/annotations/index.ts");

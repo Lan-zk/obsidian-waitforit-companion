@@ -19,6 +19,7 @@ import {
   type FootnoteMeta,
   type FootnoteRefDescriptor,
 } from "./footnotes";
+import { findInlineCitationMatches, parseReferenceBlock } from "./ai-citations";
 import { stripFrontmatter } from "./markdown-utils";
 
 export interface DomFootnoteRecord {
@@ -131,6 +132,7 @@ export function extractFootnoteRefDescriptor(sup: HTMLElement): FootnoteRefDescr
 
 export class SidenoteManager {
   private readonly docs = new Map<string, DocRenderState>();
+  private readonly citations = new WeakMap<TFile, Promise<ReturnType<typeof parseReferenceBlock>>>();
   private nextId = 0;
 
   constructor(private readonly app: App) {}
@@ -159,6 +161,8 @@ export class SidenoteManager {
 
   invalidateFile(sourcePath: string): void {
     if (!sourcePath) return;
+    const file = this.app.vault.getFileByPath(sourcePath);
+    if (file) { this.citations.delete(file); }
     for (const doc of this.docs.values()) {
       if (doc.sourcePath === sourcePath) {
         doc.metaPromise = null;
@@ -336,12 +340,50 @@ export class SidenoteManager {
     this.syncBottomSections(state);
   }
 
-  async process(el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
+  private async renderCitations(el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
+    const file = this.app.vault.getFileByPath(ctx.sourcePath);
+    if (!file || !/\[\d/.test(el.textContent ?? "")) { return; }
+    let pending = this.citations.get(file);
+    if (!pending) {
+      pending = this.app.vault.cachedRead(file).then(parseReferenceBlock);
+      this.citations.set(file, pending);
+    }
+    const { refs, start } = await pending;
+    if (!refs.size || (ctx.getSectionInfo(el)?.lineStart ?? -1) >= start) { return; }
+
+    const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (!node.parentElement?.closest("code, pre, a, input, .cm-inline-code, sup, .footnotes, .sidenote, .marginnote")) {
+        nodes.push(node);
+      }
+    }
+    for (const node of nodes) {
+      for (const match of findInlineCitationMatches(node.data, refs).reverse()) {
+        // Split from the right so earlier offsets remain valid.
+        node.splitText(match.end);
+        const marker = node.splitText(match.start);
+        const host = createFragment();
+        const id = `wf-ai-ref-${++this.nextId}`;
+        const sup = host.createEl("sup", { cls: "wf-ai-citation-ref" });
+        sup.createEl("label", { text: marker.data, attr: { for: id } });
+        host.createEl("input", { cls: "wf-margin-check", attr: { type: "checkbox", id } });
+        host.createSpan({ cls: "sidenote wf-ai-citation-aside",
+          text: match.keys.map(key => `[${key}] ${refs.get(key)}`).join(" ") });
+        marker.replaceWith(host);
+      }
+    }
+  }
+
+  async process(el: HTMLElement, ctx: MarkdownPostProcessorContext, enableAiCitations: boolean): Promise<void> {
     // Native PDF export renders footnotes inside a print container.
     if (el.closest(".print")) {
       return;
     }
     if (el.closest(".wf-reader-content, .wf-reader-fn-pop, .wf-companion-offscreen")) return;
+
+    if (enableAiCitations) { await this.renderCitations(el, ctx); }
 
     const sections = Array.from(el.querySelectorAll<HTMLElement>("section.footnotes"));
     const refs = Array.from(el.querySelectorAll<HTMLElement>("sup.footnote-ref")).filter(

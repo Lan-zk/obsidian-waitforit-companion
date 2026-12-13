@@ -110,6 +110,10 @@ export async function runBookshelfSuite(openPage) {
           typoTitle.className = "wf-bs-typo-title";
           typoTitle.textContent = "Waitforit Specimen Book";
           typo.appendChild(typoTitle);
+          const seal = typoTitle.cloneNode(false);
+          seal.className = "wf-bs-typo-seal";
+          seal.textContent = "Canvas";
+          typo.appendChild(seal);
           heroCover.appendChild(typo);
 
           const heroInfo = document.createElement("div");
@@ -188,6 +192,7 @@ export async function runBookshelfSuite(openPage) {
             innerWidth,
             scrollWidth: root.scrollWidth,
             clientWidth: root.clientWidth,
+            canvasBadgeVisible: seal.innerText === "Canvas" && seal.getBoundingClientRect().width > 0,
             coverHeight: coverRect.height,
             typoContained: typoRect.right <= coverRect.right + 1 && typoRect.bottom <= coverRect.bottom + 1,
             searchClickable: Boolean(searchHit && (searchHit === searchInput || searchInput.contains(searchHit))),
@@ -211,6 +216,7 @@ export async function runBookshelfSuite(openPage) {
         metrics.scrollWidth <= metrics.clientWidth + 1,
         `${tag}: horizontal overflow detected (${metrics.scrollWidth} > ${metrics.clientWidth})`
       );
+      assert.ok(metrics.canvasBadgeVisible, `${tag}: Canvas cover badge must render`);
       const minCoverH = label === "phone" ? 95 : 120;
       assert.ok(
         metrics.coverHeight >= minCoverH,

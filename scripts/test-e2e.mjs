@@ -1,3 +1,4 @@
+import { runNoteFeaturesSuite } from "./tests/n-features.mjs";
 import { withChrome } from "./lib/chrome-cdp.mjs";
 import { buildBundles, HARNESS_URL, injectBundles } from "./tests/shared.mjs";
 import { runMeadowSuite } from "./tests/meadow.mjs";
@@ -22,6 +23,7 @@ await withChrome(async ({ openPage }) => {
   if (runs("reader-pagination")) await runReaderPaginationSuite(page);
   if (runs("annotations-flow")) await runAnnotationsFlowSuite(page);
   await page.close();
+  if (runs("n-features")) await runNoteFeaturesSuite(openPage);
   if (runs("mobile-layout")) await runMobileLayoutSuite(openPage);
   if (runs("bookshelf")) await runBookshelfSuite(openPage);
   if (runs("standalone-fallback")) await runStandaloneFallbackSuite(openPage);

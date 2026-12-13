@@ -9,3 +9,13 @@
 @use "annotations";
 @use "zen-mode";
 @use "mobile";
+@use "link-marginalia";
+
+.wf-detached-mark {
+  background-color: var(--text-highlight-bg);
+  @each $color in "red", "orange", "yellow", "green", "blue", "purple" {
+    &[data-color="#{$color}"] { background-color: rgba(var(--color-#{$color}-rgb), 0.35); }
+  }
+  &[data-kind="underline"] { text-decoration: underline; }
+}
+.wf-detached-note::after { content: "✎"; }

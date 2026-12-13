@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- **Canvas Book Reader (`canvas:`)**: Open any `.canvas` file as a continuous book via `open-current-canvas-as-book`, the file context menu, or the Bookshelf (`Canvas` / `白板` badge & filtering). Nodes (`group`, `text`, `file`, `link`) are ordered topologically along directed edges with deterministic spatial tie-breaking (`y -> x -> id`).
+- **AI `[1]` Citation & Link Marginalia**: Reading View automatically converts inline `[1]` / `[1, 2]` references backed by a `References` section into Tufte sidenotes (skipping code blocks, links, checkboxes, and footnotes). Optional quiet `Backlink marginalia` and `Outgoing link previews` (`toggle-link-marginalia`) surface cross-note context in the right margin, paired with `Resume reading notes` scroll restoration for long Markdown notes.
+- **3-Tier Note Write Policy (`readonly` / `sidecar` / `inline`)**: New installations default to `Read only` (0 writes to existing Markdown files; annotations stored in plugin data and rendered via relocated text anchors with 100% 20-scenario matrix accuracy), while upgrades from older `data.json` preserve `Write to note`. Also supports `Sidecar file` (`<note>.annotations.md`), `migrate-note-write-policy` with automatic `data.json` backup, and removing the 300-record cap in vault-backed modes.
+- **Build Slimming & Modularization**: Enabled esbuild minification and compressed `styles.css` (`main.js` 808 KiB → ~515 KB, `styles.css` ~122 KB) with bundle-size and parse-time (`<= 50 ms`) gates, and split `main.ts`, `navigation.ts`, `bookshelf-view.ts`, and `gestures.ts` into focused `< 900`-line modules.
+
 ## 0.7.0
 
 - **Zen Mode (Desktop)**: Added per-window **Zen Mode** (`toggle-zen-mode`, `enter-zen-with-adjacent`, `zen-split-view`) with Waitforit's side Wave Ink-Rail TOC preserved, direct on-page Read/Edit, Typewriter, Paragraph Focus, Split View, Close Pane, and Exit controls, safe frameless macOS & Windows/Linux titlebar insets, ink-underline active toggles, Reading-to-Editing selected-sentence-end cursor anchoring, `Esc` priority unwinding, and clean workspace/sidebar restoration.

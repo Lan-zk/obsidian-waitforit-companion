@@ -770,3 +770,15 @@ button.wf-anno-drawer-jump:hover {
     display: none;
   }
 }
+
+.wf-detached-mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--wf-detached-ink, currentcolor) 24%, transparent);
+  @each $color, $ink in ("red": #b85d53, "orange": #c48246, "yellow": #c9a74b, "green": #598a6d, "blue": #51779c, "purple": #7d6799) {
+    &[data-color="#{$color}"] { --wf-detached-ink: var(--wf-hl-#{$color}, #{$ink}); }
+  }
+  &[data-kind="underline"] { background: transparent; text-decoration: underline; }
+}
+
+.wf-detached-note { border-bottom: 1px dotted currentcolor; border-radius: 0; cursor: pointer; }
+body.e-ink .wf-detached-mark { --wf-detached-ink: currentcolor; }

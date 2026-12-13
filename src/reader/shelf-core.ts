@@ -53,6 +53,7 @@ export function detectBookFormat(relPath: string, kind: BookIdKind): BookFormat 
   if (kind === "folder") return "folder";
   if (kind === "moc") return "moc";
   const lower = relPath.toLowerCase();
+  if (kind === "canvas" || lower.endsWith(".canvas")) { return "canvas"; }
   if (lower.endsWith(".md")) return "md";
   if (lower.endsWith(".pdf")) return "pdf";
   if (lower.endsWith(".epub")) return "epub";
@@ -101,7 +102,7 @@ export function computeRecordProgressPct(record: BookRecord): number {
 export function basenameWithoutExt(relPath: string): string {
   const slash = relPath.lastIndexOf("/");
   const base = slash >= 0 ? relPath.slice(slash + 1) : relPath;
-  return base.replace(/\.(md|pdf|epub|txt)$/i, "") || relPath;
+  return base.replace(/\.(md|pdf|epub|txt|canvas)$/i, "") || relPath;
 }
 
 export function isPathInsideFolder(relPath: string, folderPath: string): boolean {
@@ -134,7 +135,7 @@ export function buildShelfEntries(params: {
       progressPct: computeRecordProgressPct(rec),
       lastReadAt: rec.lastReadAt || rec.position?.updatedAt || 0,
       hasHistory: Boolean(rec.position) || rec.lastReadAt > 0,
-      fromReadingFolder: Boolean(cleanFolder) && parsed.kind === "file" && format === "md"
+      fromReadingFolder: Boolean(cleanFolder) && (parsed.kind === "canvas" || (parsed.kind === "file" && format === "md"))
         && isPathInsideFolder(parsed.path, cleanFolder),
       hasRecord: true,
       bookmarkCount: rec.bookmarks.length,
@@ -146,7 +147,7 @@ export function buildShelfEntries(params: {
       coverPath: shelfMeta?.customCoverPath?.trim() || "",
       spineColor: shelfMeta?.spineColor?.trim() || defaultSpineColorForId(rec.bookId),
       addedAt: shelfMeta?.addedAt ?? 0,
-      canOpenInReader: format === "md" || format === "folder" || format === "moc",
+      canOpenInReader: format === "canvas" || format === "md" || format === "folder" || format === "moc",
       spineHeight: dims.heightPx,
       spineWidth: dims.widthPx,
     });
@@ -155,20 +156,21 @@ export function buildShelfEntries(params: {
   if (cleanFolder) {
     for (const file of params.vaultFiles) {
       if (!isPathInsideFolder(file.path, cleanFolder)) continue;
-      const bookId = toBookId(file.path, "file");
+      const kind = file.path.toLowerCase().endsWith(".canvas") ? "canvas" : "file";
+      const bookId = toBookId(file.path, kind);
       if (byId.has(bookId)) continue;
       const format = detectBookFormat(file.path, "file");
       const dims = estimateBookSpineDimensions(bookId);
       byId.set(bookId, {
         bookId,
-        kind: "file",
+        kind,
         format,
         path: file.path,
         title: file.basename,
         progressPct: 0,
         lastReadAt: 0,
         hasHistory: false,
-        fromReadingFolder: format === "md",
+        fromReadingFolder: format === "md" || format === "canvas",
         hasRecord: false,
         bookmarkCount: 0,
         annotationCount: 0,
@@ -179,7 +181,7 @@ export function buildShelfEntries(params: {
         coverPath: "",
         spineColor: defaultSpineColorForId(bookId),
         addedAt: 0,
-        canOpenInReader: format === "md",
+        canOpenInReader: format === "md" || format === "canvas",
         spineHeight: dims.heightPx,
         spineWidth: dims.widthPx,
       });

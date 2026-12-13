@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -453,8 +455,22 @@ export function lintReleaseScript(rawSource) {
   return errors;
 }
 
-export async function lintRepo(root = ROOT) {
+const MAX_MAIN_JS_BYTES = 550 * 1024;
+const MAX_STYLES_CSS_BYTES = 128 * 1024;
+
+export function lintBundleBudgets(root) {
   const errors = [];
+  for (const [name, limit] of [["main.js", MAX_MAIN_JS_BYTES], ["styles.css", MAX_STYLES_CSS_BYTES]]) {
+    const size = fs.statSync(path.join(root, name), { throwIfNoEntry: false })?.size;
+    if (size > limit) {
+      errors.push(`${name}: ${size} bytes exceeds budget of ${limit} bytes`);
+    }
+  }
+  return errors;
+}
+
+export async function lintRepo(root = ROOT) {
+  const errors = lintBundleBudgets(root);
   const warnings = [];
   const srcDir = path.join(root, "src");
   const tsFiles = walkTsFiles(srcDir);
@@ -537,6 +553,21 @@ export async function lintRepo(root = ROOT) {
 }
 
 function runSelfTest() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "companion-budgets-"));
+  try {
+    assert.deepEqual(lintBundleBudgets(root), []);
+    for (const [name, limit] of [["main.js", MAX_MAIN_JS_BYTES], ["styles.css", MAX_STYLES_CSS_BYTES]]) {
+      const file = path.join(root, name);
+      fs.writeFileSync(file, Buffer.alloc(limit));
+      assert.deepEqual(lintBundleBudgets(root), []);
+      fs.appendFileSync(file, "x");
+      assert.deepEqual(lintBundleBudgets(root), [`${name}: ${limit + 1} bytes exceeds budget of ${limit} bytes`]);
+      fs.unlinkSync(file);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
   const badCases = [
     {
       name: "direct style assignment",

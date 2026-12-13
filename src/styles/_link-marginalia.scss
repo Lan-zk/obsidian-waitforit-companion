@@ -1,0 +1,13 @@
+.wf-link-marginalia {
+  color: var(--wf-ink);
+  background: var(--wf-paper);
+  border-inline-start: 1px solid var(--wf-hairline);
+  padding-inline: .75rem;
+  overflow-wrap: anywhere;
+  button { white-space: normal; height: auto; border-radius: 0; }
+}
+@container wf-leaf (min-width: 68.01rem) {
+  .wf-link-marginalia-host { position: relative; padding-inline-end: 15rem; }
+  .wf-link-marginalia { position: absolute; inset-block-start: 1rem; inset-inline-end: 1rem; width: 13rem; }
+}
+body.e-ink .wf-link-marginalia { --wf-paper: #fff; --wf-ink: #000; --wf-hairline: #000; }

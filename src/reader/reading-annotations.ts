@@ -1,3 +1,5 @@
+import { renderDetachedAnnotations } from "./annotation-store";
+import type { DetachedAnnotationRecord as Detached } from "../storage";
 /**
  * Shared annotation session controller & built-in Reading View integration.
  * Powers selection floating bars, collapsible top brush toolbars, inline
@@ -126,6 +128,8 @@ export class AnnotationSession {
       adapter: opts.adapter,
       mutateFile: async (file, updater) => this.mutateFile(file, (raw) => updater(raw) ?? raw),
       getFiles: opts.getFiles,
+      detached: file => opts.plugin.settings.noteWritePolicy === "inline" ? null : opts.plugin.detachedStore(file.path, opts.plugin.settings.noteWritePolicy),
+      afterDetachedChange: () => this.renderDetached(),
       onExportDigest: () => {
         if (opts.exportDigest) {
           opts.exportDigest();
@@ -138,6 +142,57 @@ export class AnnotationSession {
         this.topBar.setDrawerOpen(open);
       },
     });
+  }
+
+  async renderDetached(): Promise<void> {
+    const root = this.opts.adapter.getContainerEl();
+    if (!root) { return; }
+    const sections = Array.from(root.querySelectorAll<HTMLElement>(".wf-book-section"));
+    for (const el of sections.length ? sections : [root]) {
+      const file = this.opts.adapter.getFile(el);
+      const policy = this.opts.plugin.settings.noteWritePolicy;
+      const records = file && policy !== "inline" ? await this.opts.plugin.detachedStore(file.path, policy).list() : [];
+      if (file !== this.opts.adapter.getFile(el) || policy !== this.opts.plugin.settings.noteWritePolicy) { return; }
+      renderDetachedAnnotations(el, records, (record, marker) => {
+        if (!file || policy === "inline") { return; }
+        const change = async (text?: string) => {
+          if (policy !== this.opts.plugin.settings.noteWritePolicy) { return; }
+          await this.opts.plugin.detachedStore(file.path, policy).update(items => items.flatMap(item =>
+            item.id !== record.id ? [item] : text === undefined ? [] : [{ ...item, noteText: text, updatedAt: Date.now() }]));
+          await this.renderDetached();
+          await this.drawer.refreshIfOpen();
+        };
+        this.notePopover.open({ mode: "edit", anchorRect: marker.getBoundingClientRect(), quote: record.anchor.quote,
+          initialText: record.noteText ?? "", onSave: text => change(text), onDelete: () => change(), onClose: () => this.opts.adapter.focus?.() });
+      });
+    }
+  }
+
+  private async detachedSelection(sel: ExtractedSelection, kind: Detached["kind"] | "all", remove = false,
+    color?: HighlightColor, noteText?: string, alsoHighlight?: HighlightColor): Promise<boolean> {
+    const policy = this.opts.plugin.settings.noteWritePolicy;
+    if (policy === "inline") { return false; }
+    const file = this.opts.adapter.getFile(sel.range.startContainer);
+    if (!file) { return true; }
+    const { selected: quote, prefix, hint } = sel.query;
+    const anchor = { v: 1 as const, quote, prefix, hint };
+    const now = Date.now();
+    await this.opts.plugin.detachedStore(file.path, policy).update(items => {
+      const next = items.filter(item => !(item.anchor.quote === quote && item.anchor.prefix === prefix &&
+        (item.kind === kind || (kind === "all" && item.kind !== "note"))));
+      if (!remove && kind !== "all") {
+        next.push({ id: crypto.randomUUID(), kind, color, noteText, filePath: file.path, anchor, createdAt: now, updatedAt: now });
+      }
+      if (alsoHighlight) {
+        next.push({ id: crypto.randomUUID(), kind: "highlight", color: alsoHighlight, filePath: file.path, anchor, createdAt: now, updatedAt: now });
+      }
+      return next;
+    });
+    this.floatBar.hide();
+    this.clearBrowserSelection();
+    await this.renderDetached();
+    await this.drawer.refreshIfOpen();
+    return true;
   }
 
   private get win(): Window {
@@ -191,6 +246,7 @@ export class AnnotationSession {
   }
 
   syncFromSettings(): void {
+    void this.renderDetached();
     this.topBar.setEnabled(this.opts.plugin.settings.enableReadingAnnotations);
     this.topBar.setExpanded(this.opts.plugin.settings.annotationToolbarExpanded, false);
     this.topBar.setBrushColor(this.opts.plugin.settings.annotationBrushColor, false);
@@ -337,20 +393,24 @@ export class AnnotationSession {
   }
 
   async highlightSelection(sel: ExtractedSelection, color: HighlightColor): Promise<void> {
+    if (await this.detachedSelection(sel, "highlight", false, color)) { return; }
     await this.mutateWithSelection(sel, (raw, match) => applyHighlight(raw, match, color));
   }
 
   async clearHighlight(sel: ExtractedSelection): Promise<void> {
+    if (await this.detachedSelection(sel, "highlight", true)) { return; }
     await this.mutateWithSelection(sel, (raw, match) => removeHighlight(raw, match));
   }
 
   async toggleUnderline(sel: ExtractedSelection, currentlyActive: boolean): Promise<void> {
+    if (await this.detachedSelection(sel, "underline", currentlyActive)) { return; }
     await this.mutateWithSelection(sel, (raw, match) =>
       currentlyActive ? removeUnderline(raw, match) : applyUnderline(raw, match)
     );
   }
 
   async clearAllMarks(sel: ExtractedSelection): Promise<void> {
+    if (await this.detachedSelection(sel, "all", true)) { return; }
     await this.mutateWithSelection(sel, (raw, match) => {
       const noHl = removeHighlight(raw, match);
       const map = buildMarkdownSourceMap(noHl);
@@ -371,6 +431,9 @@ export class AnnotationSession {
         if (this.opts.plugin.settings.annotationAlsoHighlight !== alsoHighlight) {
           this.opts.plugin.settings.annotationAlsoHighlight = alsoHighlight;
           await this.opts.plugin.saveSettings();
+        }
+        if (await this.detachedSelection(sel, "note", false, undefined, noteText, alsoHighlight ? this.topBar.getBrushColor() : undefined)) {
+          return;
         }
         await this.mutateWithSelection(sel, (raw, match) => {
           const res = addFootnoteAnnotation(raw, match, noteText, {
@@ -466,6 +529,10 @@ export class AnnotationSession {
   }
 
   async mutateFile(file: TFile, updater: (raw: string) => string): Promise<boolean> {
+    if (this.opts.plugin.settings.noteWritePolicy !== "inline" || file.extension !== "md") {
+      new Notice(t("anno.readOnlyNotice"));
+      return false;
+    }
     if (this.mutating) return false;
     this.mutating = true;
     try {
@@ -648,6 +715,7 @@ export class ReadingAnnotationController {
       if (existing && existing.readingViewEl === readingViewEl && readingViewEl.isConnected) {
         if (existing.lastFilePath !== view.file.path) {
           existing.lastFilePath = view.file.path;
+          void existing.session.renderDetached();
           existing.session.refreshDrawerIfOpen();
         }
         continue;
@@ -714,6 +782,16 @@ export class ReadingAnnotationController {
       adapter,
     });
 
+    // Obsidian mounts preview sections incrementally as the reader scrolls.
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => Array.from(change.addedNodes).some(node =>
+        node instanceof HTMLElement && (node.matches(".markdown-preview-section, .markdown-preview-sizer, [class^=el-]") ||
+          node.querySelector(".markdown-preview-section, .markdown-preview-sizer"))))) {
+        void session.renderDetached();
+      }
+    });
+    observer.observe(readingViewEl, { childList: true, subtree: true });
+    void session.renderDetached();
     const onPointerUp = (evt: PointerEvent) => {
       if (session.contains(evt.target)) return;
       session.scheduleSelectionEvaluation(true);
@@ -778,6 +856,7 @@ export class ReadingAnnotationController {
       doc.removeEventListener("selectionchange", onDocSelectionChange);
       doc.removeEventListener("pointerdown", onDocPointerDown, true);
       doc.removeEventListener("keydown", onDocKeyDown, true);
+      observer.disconnect();
       session.destroy();
     };
 

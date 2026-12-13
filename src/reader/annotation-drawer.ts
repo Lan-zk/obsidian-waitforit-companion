@@ -24,6 +24,8 @@ export interface AnnotationDrawerOptions {
   adapter: AnnotationHostAdapter;
   mutateFile: (file: TFile, updater: (raw: string) => string | null) => Promise<boolean>;
   /** All notes backing the current book; defaults to the adapter's single file. */
+  detached?: (file: TFile) => import("./annotation-store").AnnotationBackend | null;
+  afterDetachedChange?: () => Promise<void>;
   getFiles?: () => readonly TFile[];
   onStateChange?: (open: boolean) => void;
   onExportDigest?: () => void;
@@ -236,6 +238,13 @@ export class AnnotationDrawer {
     const files = this.collectFiles();
     const records: AnnotationRecord[] = [];
     for (const file of files) {
+      const detached = this.opts.detached?.(file);
+      if (detached) {
+        for (const item of await detached.list()) {
+          records.push({ ...item, quote: item.anchor.quote, hint: item.anchor.hint, heading: null, headingLine: null,
+            line: 0, rawStart: 0, rawEnd: 0, color: item.color ?? null, footnoteLabel: null, noteText: item.noteText ?? null });
+        }
+      }
       const raw = await this.opts.app.vault.cachedRead(file);
       for (const rec of extractAnnotationsIndex(raw, { filePath: file.path })) {
         records.push({ ...rec, id: `${file.path}#${rec.id}` });
@@ -411,6 +420,14 @@ export class AnnotationDrawer {
     if (!file) return;
     this.mutating = true;
     try {
+      const detached = this.opts.detached?.(file);
+      if (detached && (await detached.list()).some(item => item.id === rec.id)) {
+        await detached.update(items => items.map(item => item.id === rec.id ? { ...item, noteText, updatedAt: Date.now() } : item));
+        this.editingId = null;
+        await this.opts.afterDetachedChange?.();
+        await this.refresh();
+        return;
+      }
       const changed = await this.opts.mutateFile(file, (raw) => {
         if (rec.footnoteLabel) {
           if (findFootnoteDefSpan(raw, rec.footnoteLabel)) {
@@ -445,6 +462,14 @@ export class AnnotationDrawer {
     if (!file) return;
     this.mutating = true;
     try {
+      const detached = this.opts.detached?.(file);
+      if (detached && (await detached.list()).some(item => item.id === rec.id)) {
+        await detached.update(items => items.filter(item => item.id !== rec.id));
+        this.editingId = null;
+        await this.opts.afterDetachedChange?.();
+        await this.refresh();
+        return;
+      }
       const changed = await this.opts.mutateFile(file, (raw) => {
         let next = raw;
         if (rec.kind === "highlight") {

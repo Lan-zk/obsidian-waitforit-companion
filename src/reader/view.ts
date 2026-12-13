@@ -532,6 +532,7 @@ export class BookReaderView extends ItemView {
     );
     if (!ready || gen !== this.renderGen || !this.renderComponent) return;
 
+    await this.annotationSession?.renderDetached();
     if (index === split.chapters.length - 1) {
       await mountReaderEndOfBookSections({
         app: this.app, plugin: this.plugin, contentEl: this.content, source,

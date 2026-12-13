@@ -18,10 +18,15 @@ const TEST_VAULT_PLUGIN_DIR = path.resolve(
 );
 
 function compileStyles() {
-  if (!fs.existsSync(SCSS_ENTRY)) return;
-  const compiled = sass.compile(SCSS_ENTRY, { style: "expanded" });
-  const normalized = compiled.css.endsWith("\n") ? compiled.css : `${compiled.css}\n`;
-  fs.writeFileSync(CSS_OUT, normalized, "utf8");
+  if (!fs.existsSync(SCSS_ENTRY)) {
+    return;
+  }
+  const dist = path.join(ROOT, "dist");
+  fs.mkdirSync(dist, { recursive: true });
+  for (const [style, output] of [["expanded", path.join(dist, "styles.expanded.css")], ["compressed", CSS_OUT]]) {
+    const { css } = sass.compile(SCSS_ENTRY, { style });
+    fs.writeFileSync(output, css.endsWith("\n") ? css : css + "\n");
+  }
 }
 
 function syncToTestVault() {
@@ -41,6 +46,7 @@ const watch = process.argv.includes("--watch");
 const ctx = await esbuild.context({
   entryPoints: [path.join(ROOT, "src", "main.ts")],
   bundle: true,
+  minify: !watch,
   external: [
     "obsidian",
     "electron",

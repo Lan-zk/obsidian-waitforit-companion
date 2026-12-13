@@ -50,6 +50,10 @@ export async function runStandaloneFallbackSuite(openPage) {
           assert(element.contains(hit), `Obscured control: ${element.className} by ${hit?.className}`);
         };
 
+        const canvasLabel = document.body.classList.contains("is-phone") ? "白板" : "Canvas";
+        assert([...document.querySelectorAll(".wf-bs-typo-seal")].some(seal => seal.textContent === canvasLabel),
+          "Canvas card should show its localized format badge");
+
         // Resolve CSS Color 4 values before alpha compositing against the nearest surfaces.
         const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });

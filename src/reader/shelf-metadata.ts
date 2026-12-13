@@ -314,6 +314,7 @@ export async function resolveBookDetails(
     coverUrl,
     sourceNote: customBlurb
       ? t("shelf.sourceCustom")
+      : entry.format === "canvas" ? t("shelf.badgeCanvas")
       : entry.format === "pdf"
         ? t("shelf.sourcePdf")
         : t("shelf.sourceEpub"),

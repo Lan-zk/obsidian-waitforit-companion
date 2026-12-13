@@ -1,3 +1,4 @@
+import type { NoteWritePolicy } from "./storage";
 import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
 import { WAITFORIT_PRESETS, isWaitforitPreset, type WaitforitPreset } from "./waitforit-presets";
 import { t } from "./i18n";
@@ -26,6 +27,10 @@ export interface WaitforitCompanionSettings {
   grassDensity: number;
   windStrength: number;
   enableScrollFade: boolean;
+  enableAiCitations: boolean;
+  enableBacklinkMarginalia: boolean;
+  enableOutlinkPreviewMarginalia: boolean;
+  enableNoteResume: boolean;
   enableSidenotes: boolean;
   hideBottomFootnotesWhenFloated: boolean;
   latinFontPreset: LatinFontPreset;
@@ -54,6 +59,8 @@ export interface WaitforitCompanionSettings {
   annotationToolbarExpanded: boolean;
   annotationBrushColor: HighlightColor;
   annotationAlsoHighlight: boolean;
+  noteWritePolicy: NoteWritePolicy;
+  syncFrontmatterStatus: boolean;
   digestFolder: string;
   typewriterMode: boolean;
   paragraphFocus: boolean;
@@ -67,6 +74,10 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   grassDensity: 1.35,
   windStrength: 1.0,
   enableScrollFade: true,
+  enableAiCitations: true,
+  enableBacklinkMarginalia: false,
+  enableOutlinkPreviewMarginalia: false,
+  enableNoteResume: true,
   enableSidenotes: true,
   hideBottomFootnotesWhenFloated: true,
   latinFontPreset: "default",
@@ -95,6 +106,8 @@ export const DEFAULT_SETTINGS: WaitforitCompanionSettings = {
   annotationToolbarExpanded: false,
   annotationBrushColor: "yellow",
   annotationAlsoHighlight: false,
+  noteWritePolicy: "readonly",
+  syncFrontmatterStatus: false,
   digestFolder: "Reading Notes",
   typewriterMode: false,
   paragraphFocus: false,
@@ -434,6 +447,23 @@ export class WaitforitSettingTab extends PluginSettingTab {
             },
           },
           {
+            name: t("settings.enableAiCitations.name"),
+            desc: t("settings.enableAiCitations.desc"),
+            control: { type: "toggle", key: "enableAiCitations" },
+          },
+          {
+            name: t("settings.enableBacklinkMarginalia"),
+            control: { type: "toggle", key: "enableBacklinkMarginalia" },
+          },
+          {
+            name: t("settings.enableOutlinkPreviewMarginalia"),
+            control: { type: "toggle", key: "enableOutlinkPreviewMarginalia" },
+          },
+          {
+            name: t("settings.enableNoteResume"),
+            control: { type: "toggle", key: "enableNoteResume" },
+          },
+          {
             name: t("settings.enableSidenotes.name"),
             desc: t("settings.enableSidenotes.desc"),
             control: { type: "toggle", key: "enableSidenotes" },
@@ -464,6 +494,18 @@ export class WaitforitSettingTab extends PluginSettingTab {
             name: t("settings.enableReadingAnnotations.name"),
             desc: t("settings.enableReadingAnnotations.desc"),
             control: { type: "toggle", key: "enableReadingAnnotations" },
+          },
+          {
+            name: t("settings.policy"),
+            desc: t("settings.policyDesc"),
+            control: { type: "dropdown", key: "noteWritePolicy", options: {
+              readonly: t("settings.readonly"), sidecar: t("settings.sidecar"), inline: t("settings.inline"),
+            } },
+          },
+          {
+            name: t("settings.syncStatus"),
+            visible: () => this.plugin.settings.noteWritePolicy === "inline",
+            control: { type: "toggle", key: "syncFrontmatterStatus" },
           },
           {
             name: t("settings.digestFolder.name"),
@@ -503,6 +545,9 @@ export class WaitforitSettingTab extends PluginSettingTab {
     }
     if (key === "autoCollapsePropertiesInReadingView") {
       this.plugin.syncReadingProperties();
+    }
+    if (["enableNoteResume", "enableBacklinkMarginalia", "enableOutlinkPreviewMarginalia"].includes(key)) {
+      this.plugin.syncNoteFeatures();
     }
     if (key === "enableScrollFade") this.plugin.syncScrollFade();
     if (key === "enableSidenotes" || key === "hideBottomFootnotesWhenFloated") {

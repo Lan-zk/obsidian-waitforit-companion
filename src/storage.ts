@@ -1,5 +1,5 @@
 import { isWaitforitPreset } from "./waitforit-presets";
-import { HIGHLIGHT_COLORS } from "./reader/annotations/types";
+import { type HighlightColor, HIGHLIGHT_COLORS } from "./reader/annotations/types";
 import { CJK_MARGINALIA_PRESET_KEYS, CJK_PROSE_PRESET_KEYS, LATIN_PRESET_KEYS } from "./typography";
 import type { TextAnchor } from "./reader/anchors";
 import type { WaitforitCompanionSettings } from "./settings";
@@ -7,9 +7,38 @@ import type { WaitforitCompanionSettings } from "./settings";
 import { sanitizeReadingCpm } from "./reader/reading-pace";
 import { sanitizeSidebarState, type SidebarState } from "./reader/immersive";
 
-export type BookIdKind = "file" | "moc" | "folder";
+export type NoteWritePolicy = "readonly" | "sidecar" | "inline";
+
+export interface DetachedAnnotationRecord {
+  id: string;
+  kind: "highlight" | "underline" | "note";
+  color?: HighlightColor;
+  noteText?: string;
+  anchor: TextAnchor;
+  filePath: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function bookRecordLimit(policy: NoteWritePolicy): number {
+  return policy === "sidecar" || policy === "inline" ? Infinity : MAX_BOOK_RECORDS;
+}
+
+export function isDetachedAnnotation(value: unknown): value is DetachedAnnotationRecord {
+  if (!isPlainRecord(value) || !isPlainRecord(value.anchor)) { return false; }
+  const anchor = value.anchor;
+  return typeof value.id === "string" && !!value.id && typeof value.filePath === "string"
+    && ["highlight", "underline", "note"].includes(String(value.kind))
+    && (value.color === undefined || HIGHLIGHT_COLORS.includes(value.color as HighlightColor))
+    && (value.noteText === undefined || typeof value.noteText === "string")
+    && Number.isFinite(value.createdAt) && Number.isFinite(value.updatedAt)
+    && anchor.v === 1 && typeof anchor.quote === "string" && !!anchor.quote
+    && typeof anchor.prefix === "string" && Number.isFinite(anchor.hint);
+}
+
+export type BookIdKind = "file" | "moc" | "folder" | "canvas";
 export type BookId = `${BookIdKind}:${string}`;
-export type BookFormat = "md" | "folder" | "moc" | "pdf" | "epub" | "txt" | "other";
+export type BookFormat = "md" | "canvas" | "folder" | "moc" | "pdf" | "epub" | "txt" | "other";
 
 export interface ShelfCategory {
   id: string;
@@ -56,6 +85,7 @@ export interface BookStats {
 }
 
 export interface BookRecord {
+  annotations?: DetachedAnnotationRecord[];
   bookId: BookId;
   title?: string;
   position: SavedReadingPosition | null;
@@ -76,7 +106,7 @@ export interface PersistedPluginDataV2 {
 }
 
 export const MAX_BOOK_RECORDS = 300;
-const BOOK_ID_KINDS: readonly BookIdKind[] = ["file", "moc", "folder"];
+const BOOK_ID_KINDS: readonly BookIdKind[] = ["file", "moc", "folder", "canvas"];
 
 export function parseBookId(rawId: string): { kind: BookIdKind; path: string } | null {
   for (const kind of BOOK_ID_KINDS) {
@@ -241,6 +271,10 @@ export function normalizeSettings(
     }
   }
 
+  if (!["readonly", "sidecar", "inline"].includes(merged.noteWritePolicy)) {
+    merged.noteWritePolicy = defaults.noteWritePolicy;
+  }
+
   if (!isWaitforitPreset(merged.waitforitPreset)) {
     merged.waitforitPreset = defaults.waitforitPreset;
   }
@@ -358,8 +392,8 @@ export function migrateStorageData(
     ...(readingCpm === undefined ? {} : { readingCpm }),
     ...(sidebarPrev ? { sidebarPrev } : {}),
   };
-  if (raw.schemaVersion === 2 && isPlainRecord(raw.settings)) {
-    const settings = normalizeSettings(raw.settings, defaults);
+  if (isPlainRecord(raw.settings)) {
+    const settings = normalizeSettings({ noteWritePolicy: "inline", ...raw.settings }, defaults);
     const books: Record<string, BookRecord> = {};
     if (isPlainRecord(raw.books)) {
       for (const [rawKey, rawVal] of Object.entries(raw.books)) {
@@ -376,6 +410,7 @@ export function migrateStorageData(
         books[bookId] = {
           bookId,
           ...(typeof rawVal.title === "string" && rawVal.title ? { title: rawVal.title } : {}),
+          ...(Array.isArray(rawVal.annotations) ? { annotations: rawVal.annotations.filter(isDetachedAnnotation) } : {}),
           position,
           bookmarks,
           lastReadAt,
@@ -396,15 +431,15 @@ export function migrateStorageData(
         ...readerState,
       ...(layoutRate ? { layoutRate } : {}),
         ...(shelves.length > 0 ? { shelves } : {}),
-        books: pruneBooksLru(books),
+        books: pruneBooksLru(books, bookRecordLimit(settings.noteWritePolicy)),
       },
-      migrated: false,
+      migrated: !Object.hasOwn(raw.settings, "noteWritePolicy"),
     };
   }
 
   // Legacy v1 schema migration
   const { _layoutRate, _readingPositions, schemaVersion: _v, ...restSettings } = raw;
-  const settings = normalizeSettings(restSettings, defaults);
+  const settings = normalizeSettings({ ...(Object.keys(raw).length ? { noteWritePolicy: "inline" } : {}), ...restSettings }, defaults);
   const layoutRate =
     typeof _layoutRate === "number" && Number.isFinite(_layoutRate) && _layoutRate > 0
       ? _layoutRate
@@ -432,7 +467,7 @@ export function migrateStorageData(
       settings,
       ...readerState,
       ...(layoutRate ? { layoutRate } : {}),
-      books: pruneBooksLru(books),
+      books: pruneBooksLru(books, bookRecordLimit(settings.noteWritePolicy)),
     },
     migrated: true,
   };
@@ -450,6 +485,7 @@ export function upsertBookRecordPosition(
     ? { ...(existing?.stats ?? {}), ...opts.stats }
     : existing?.stats;
   const nextRecord: BookRecord = {
+    ...(existing?.annotations ? { annotations: existing.annotations } : {}),
     bookId,
     ...(opts.title ? { title: opts.title } : existing?.title ? { title: existing.title } : {}),
     position: pos,
@@ -477,6 +513,7 @@ export function addBookBookmarkEntry(
   const existing = books[bookId];
   const bookmarks = [...(existing?.bookmarks ?? []).filter((b) => b.id !== bookmark.id), bookmark];
   const nextRecord: BookRecord = {
+    ...(existing?.annotations ? { annotations: existing.annotations } : {}),
     bookId,
     ...(opts.title ? { title: opts.title } : existing?.title ? { title: existing.title } : {}),
     position: existing?.position ?? null,
@@ -527,6 +564,7 @@ export function upsertBookShelfMeta(
   const mergedShelf: BookShelfMeta = { ...(existing?.shelf ?? {}), ...patch };
   const cleanedShelf = sanitizeShelfMeta(mergedShelf);
   const nextRecord: BookRecord = {
+    ...(existing?.annotations ? { annotations: existing.annotations } : {}),
     bookId,
     ...(opts.title ? { title: opts.title } : existing?.title ? { title: existing.title } : {}),
     position: existing?.position ?? null,
@@ -584,8 +622,8 @@ export function renameBookPaths(
 
     if (nextPath !== null) {
       const nextId: BookId = `${parsed.kind}:${nextPath}`;
-      const oldStem = (oldPath.split("/").pop() ?? oldPath).replace(/\.(md|pdf|epub|txt)$/i, "");
-      const newStem = (nextPath.split("/").pop() ?? nextPath).replace(/\.(md|pdf|epub|txt)$/i, "");
+      const oldStem = (oldPath.split("/").pop() ?? oldPath).replace(/\.(md|pdf|epub|txt|canvas)$/i, "");
+      const newStem = (nextPath.split("/").pop() ?? nextPath).replace(/\.(md|pdf|epub|txt|canvas)$/i, "");
       const nextTitle = record.title === oldStem ? newStem : record.title;
       next[nextId] = {
         ...record,

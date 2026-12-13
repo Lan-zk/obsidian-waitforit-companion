@@ -159,6 +159,8 @@ export class ShelfPickerModal extends Modal {
             subtitle: item.path,
             badge: t("shelf.badgeFolder"),
           });
+        } else if (item instanceof TFile && item.extension.toLowerCase() === "canvas") {
+          out.push({ bookId: toBookId(item.path, "canvas"), title: item.basename, subtitle: item.path, badge: t("shelf.badgeCanvas") });
         } else if (item instanceof TFile && item.extension === "md") {
           out.push({
             bookId: toBookId(item.path, "moc"),
