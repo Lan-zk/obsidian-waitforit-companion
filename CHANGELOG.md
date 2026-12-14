@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1
+
+### Fixes
+- **Empty folder books**: Block empty folders from being added to the bookshelf or "Reading now" and surface a clear notice when attempting to open them.
+- **Duplicate import prompt**: Detect already-imported EPUB/TXT books across all import folder layouts and prompt to open existing, import a copy anyway, or cancel.
+- **TXT encoding validation**: Reject binary files and unreadable/mojibake text during TXT import with an explicit encoding error notice.
+- **Aa popover anchoring**: Lock the horizontal anchor of the Aa typography popover so stepping font size up or down does not shift the panel sideways.
+- **Unified footer page count**: Keep whole-book page numbering consistent across initial open and restart by aligning adaptive chapter targets and footer calculation.
+
 ## 0.8.0
 
 - **Canvas Book Reader (`canvas:`)**: Open any `.canvas` file as a continuous book via `open-current-canvas-as-book`, the file context menu, or the Bookshelf (`Canvas` / `白板` badge & filtering). Nodes (`group`, `text`, `file`, `link`) are ordered topologically along directed edges with deterministic spatial tie-breaking (`y -> x -> id`).

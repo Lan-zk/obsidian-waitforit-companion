@@ -32,6 +32,7 @@ export interface ShelfEntry {
   canOpenInReader: boolean;
   spineHeight: number;
   spineWidth: number;
+  isEmpty?: boolean;
 }
 
 export interface ShelfTierGroup {
@@ -116,6 +117,7 @@ export function buildShelfEntries(params: {
   vaultFiles: ReadonlyArray<{ path: string; basename: string }>;
   readingFolder: string;
   pathExists: (path: string, kind: BookIdKind) => boolean;
+  isBookEmpty?: (path: string, kind: BookIdKind) => boolean;
 }): ShelfEntry[] {
   const cleanFolder = normalizeVaultRelPath(params.readingFolder.trim());
   const byId = new Map<string, ShelfEntry>();
@@ -150,6 +152,7 @@ export function buildShelfEntries(params: {
       canOpenInReader: format === "canvas" || format === "md" || format === "folder" || format === "moc",
       spineHeight: dims.heightPx,
       spineWidth: dims.widthPx,
+      ...(params.isBookEmpty?.(parsed.path, parsed.kind) ? { isEmpty: true } : {}),
     });
   }
 
@@ -194,6 +197,20 @@ export function buildShelfEntries(params: {
     if (a.addedAt !== b.addedAt) return b.addedAt - a.addedAt;
     return a.title.localeCompare(b.title);
   });
+}
+
+export function pickReadingNowEntries(entries: readonly ShelfEntry[]): {
+  hero: ShelfEntry | null;
+  companions: ShelfEntry[];
+  hasRecentDesk: boolean;
+} {
+  const readable = entries.filter((e) => !e.isEmpty);
+  const deskBooks = readable.filter((e) => e.onDesk);
+  return {
+    hero: deskBooks[0] ?? readable[0] ?? null,
+    companions: deskBooks.slice(1, 3),
+    hasRecentDesk: deskBooks.length > 0,
+  };
 }
 
 export function filterShelfEntries(

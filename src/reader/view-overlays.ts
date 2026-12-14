@@ -495,6 +495,9 @@ export function syncReaderStatusWidgets(params: {
     sectionTitle: params.nav.resolveCurrentSectionTitle(),
     remainingLabel: params.nav.getRemainingLabel(),
     tocHidden: params.tocPosition === "hidden",
+    charsBefore: split.charsBefore[params.chapterIndex],
+    chapterChars: split.chars[params.chapterIndex],
+    totalChars: split.totalChars,
   });
   params.tocRail?.setActiveIndex(params.nav.currentTocIndex());
   params.tocRail?.setBookmarks(params.nav.getBookmarks().map((bm) => ({ id: bm.id, label: bm.label })));

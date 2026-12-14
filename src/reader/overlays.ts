@@ -150,6 +150,7 @@ export async function renderEndOfBookSections(params: {
 
 export class ReaderAppearancePopover {
   private rootEl: HTMLDivElement | null = null;
+  private anchoredViewportWidth = 0;
   private scaleValEl: HTMLSpanElement | null = null;
   private layoutBtns = new Map<WaitforitCompanionSettings["bookPageMode"], HTMLButtonElement>();
   private styleBtns = new Map<WaitforitCompanionSettings["bookPageStyle"], HTMLButtonElement>();
@@ -355,6 +356,7 @@ export class ReaderAppearancePopover {
     });
 
     this.rootEl = pop;
+    this.anchoredViewportWidth = 0;
     this.syncState();
     pop.addEventListener("keydown", (evt) => {
       if (evt.key === "Escape") {
@@ -375,9 +377,25 @@ export class ReaderAppearancePopover {
     this.syncState();
   }
 
+  private lockHorizontalAnchor(): void {
+    if (!this.rootEl) return;
+    const vw = this.viewport.clientWidth;
+    if (vw <= 0 || vw === this.anchoredViewportWidth) return;
+    this.anchoredViewportWidth = vw;
+    const win = this.rootEl.ownerDocument.defaultView ?? window;
+    const rawStage = win.getComputedStyle(this.viewport).getPropertyValue("--wf-stage-width").trim();
+    const stageWidth = rawStage.endsWith("px") ? parseFloat(rawStage) : vw;
+    const rightPx = Number.isFinite(stageWidth) ? Math.max(16, Math.round((vw - stageWidth) / 2)) : 16;
+    this.rootEl.setCssProps({ "--wf-aa-right": `${rightPx}px` });
+  }
+
   reposition(): void {
     if (!this.rootEl) return;
-    this.rootEl.classList.toggle("is-sheet", this.viewport.clientWidth < 560);
+    const isSheet = this.viewport.clientWidth < 560;
+    this.rootEl.classList.toggle("is-sheet", isSheet);
+    if (!isSheet) {
+      this.lockHorizontalAnchor();
+    }
   }
 
   syncState(): void {
@@ -408,6 +426,7 @@ export class ReaderAppearancePopover {
     if (!this.rootEl) return false;
     this.rootEl.remove();
     this.rootEl = null;
+    this.anchoredViewportWidth = 0;
     this.scaleValEl = null;
     this.animBtn = null;
     this.typographySync.length = 0;

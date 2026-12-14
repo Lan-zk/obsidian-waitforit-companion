@@ -204,3 +204,32 @@ test("computeScrollEdgeState detects overflow edges accurately", async () => {
     end: false,
   });
 });
+
+test("pickReadingNowEntries skips empty folder books and selects the next readable book", async () => {
+  const { buildShelfEntries, pickReadingNowEntries } = await loadShelfCore();
+  const entries = buildShelfEntries({
+    records: [
+      {
+        bookId: "folder:Empty",
+        position: null,
+        bookmarks: [],
+        lastReadAt: 200,
+        shelf: { onDesk: true },
+      },
+      {
+        bookId: "file:Notes/Essay.md",
+        position: null,
+        bookmarks: [],
+        lastReadAt: 100,
+        shelf: { onDesk: false },
+      },
+    ],
+    vaultFiles: [{ path: "Notes/Essay.md", basename: "Essay" }],
+    readingFolder: "",
+    pathExists: () => true,
+    isBookEmpty: (p, k) => k === "folder" && p === "Empty",
+  });
+  const picked = pickReadingNowEntries(entries);
+  assert.equal(picked.hero?.bookId, "file:Notes/Essay.md");
+  assert.equal(picked.hasRecentDesk, false);
+});

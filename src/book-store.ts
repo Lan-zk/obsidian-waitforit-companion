@@ -252,6 +252,14 @@ export abstract class BookStore extends Plugin {
   }
 
   async addBookToShelf(bookId: string, title: string, shelfId = ""): Promise<void> {
+    const parsed = parseBookId(bookId);
+    if (parsed?.kind === "folder") {
+      const folder = this.app.vault.getAbstractFileByPath(parsed.path);
+      if (!(folder instanceof TFolder) || !folder.children.some((c) => c instanceof TFile && c.extension === "md")) {
+        new Notice(t("book.emptyVirtualNotice"));
+        return;
+      }
+    }
     this.bookRecords = upsertBookShelfMeta(
       this.bookRecords,
       bookId,

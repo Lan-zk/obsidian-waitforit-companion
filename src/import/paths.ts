@@ -48,6 +48,43 @@ export async function ensureFolder(path: string, list: ListFolder, create: (path
 
 export type ImportOrganization = "book-folder" | "author-folder" | "flat";
 
+export async function findExistingImportedBook(
+  rootFolder: string,
+  title: string,
+  author: string,
+  organization: ImportOrganization,
+  list: ListFolder
+): Promise<string | null> {
+  const stem = safeStem(cleanBookTitle(title));
+  if (organization === "flat") {
+    const target = join(rootFolder, `${stem}.md`);
+    const match = (await list(rootFolder)).find((e) => !e.folder && pathKey(e.path) === pathKey(target));
+    return match ? match.path : null;
+  }
+
+  let parentFolder = rootFolder;
+  if (organization === "author-folder" && author.trim()) {
+    const targetAuthorFolder = join(rootFolder, safeStem(author.trim()));
+    const authorEntry = (await list(rootFolder)).find(
+      (e) => e.folder && pathKey(e.path) === pathKey(targetAuthorFolder)
+    );
+    if (!authorEntry) return null;
+    parentFolder = authorEntry.path;
+  }
+
+  const targetBookFolder = join(parentFolder, stem);
+  const folderEntry = (await list(parentFolder)).find(
+    (e) => e.folder && pathKey(e.path) === pathKey(targetBookFolder)
+  );
+  if (!folderEntry) return null;
+  const children = await list(folderEntry.path);
+  const expectedNote = join(folderEntry.path, `${stem}.md`);
+  const exactNote = children.find((e) => !e.folder && pathKey(e.path) === pathKey(expectedNote));
+  if (exactNote) return exactNote.path;
+  const anyMd = children.find((e) => !e.folder && e.path.toLowerCase().endsWith(".md"));
+  return anyMd ? anyMd.path : null;
+}
+
 export function cleanBookTitle(raw: string): string {
   const cleaned = raw
     .replace(/\s*\([^)]*(?:z-library|zlibrary|1lib|anna['’]?s archive|libgen|zlib)[^)]*\)/gi, "")

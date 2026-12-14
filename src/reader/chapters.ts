@@ -76,7 +76,7 @@ export function adaptiveChapterTargets(layoutMsPerChar: number, isMobile: boolea
   if (layoutMsPerChar > 0 && Number.isFinite(layoutMsPerChar)) {
     const budgetMs = isMobile ? 12 : 16;
     const lo = isMobile ? 12_000 : 20_000;
-    const hi = isMobile ? 60_000 : 120_000;
+    const hi = isMobile ? 30_000 : CHAPTER_TARGETS.pack;
     const rounded = Math.round(budgetMs / layoutMsPerChar / 5_000) * 5_000;
     pack = Math.max(lo, Math.min(hi, rounded));
   }

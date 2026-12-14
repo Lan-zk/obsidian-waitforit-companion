@@ -2,7 +2,7 @@ import { Platform, TFile, TFolder, setIcon } from "obsidian";
 import { t } from "../i18n";
 import type { ShelfViewMode } from "../settings";
 import type { BookFormat } from "../storage";
-import { buildShelfEntries, computeScrollEdgeState, filterShelfEntries, groupEntriesByShelves, type ScrollEdgeState } from "./shelf-core";
+import { buildShelfEntries, computeScrollEdgeState, filterShelfEntries, groupEntriesByShelves, pickReadingNowEntries, type ScrollEdgeState } from "./shelf-core";
 import { ManageShelvesModal, NewShelfModal, ShelfPickerModal } from "./shelf-picker-modal";
 
 import { BookshelfInspector } from "./bookshelf-inspector";
@@ -176,6 +176,11 @@ export class BookshelfView extends BookshelfInspector {
         if (kind === "moc") return file instanceof TFile && file.extension === "md";
         return file instanceof TFile;
       },
+      isBookEmpty: (relPath, kind) => {
+        if (kind !== "folder") return false;
+        const folder = this.app.vault.getAbstractFileByPath(relPath);
+        return !(folder instanceof TFolder) || !folder.children.some((c) => c instanceof TFile && c.extension === "md");
+      },
     });
     if (!this.selectedId || !this.entries.some((e) => e.bookId === this.selectedId)) {
       this.selectedId = this.entries[0]?.bookId ?? null;
@@ -306,9 +311,7 @@ export class BookshelfView extends BookshelfInspector {
     }
 
     const effView = this.getEffectiveViewMode();
-    const deskBooks = this.entries.filter((e) => e.onDesk);
-    const hero = deskBooks[0] ?? this.entries[0];
-    const companions = deskBooks.slice(1, 3);
+    const { hero, companions, hasRecentDesk } = pickReadingNowEntries(this.entries);
 
     // Phone horizontal shelf tabs
     const phoneTabs = this.mainEl.createDiv({ cls: "wf-bs-phone-tabs" });
@@ -389,25 +392,27 @@ export class BookshelfView extends BookshelfInspector {
     addManageCategoriesBtn(phoneTools);
 
     // Recent reading section
-    if (effView === "spine") {
-      const strip = this.mainEl.createDiv({ cls: "wf-bs-resume-strip" });
-      strip.createSpan({
-        text: t("shelf.resumeSummary", {
-          label: t("shelf.lastReadLabel"),
-          title: hero.title,
-          pct: hero.progressPct,
-        }),
-      });
-      const goBtn = strip.createEl("button", {
-        cls: "wf-bs-btn-primary",
-        text: t("shelf.continueReading"),
-        attr: { type: "button" },
-      });
-      goBtn.addEventListener("click", () => {
-        void this.openEntry(hero);
-      });
-    } else {
-      this.renderRecentSection(this.mainEl, hero, companions, deskBooks.length > 0);
+    if (hero) {
+      if (effView === "spine") {
+        const strip = this.mainEl.createDiv({ cls: "wf-bs-resume-strip" });
+        strip.createSpan({
+          text: t("shelf.resumeSummary", {
+            label: t("shelf.lastReadLabel"),
+            title: hero.title,
+            pct: hero.progressPct,
+          }),
+        });
+        const goBtn = strip.createEl("button", {
+          cls: "wf-bs-btn-primary",
+          text: t("shelf.continueReading"),
+          attr: { type: "button" },
+        });
+        goBtn.addEventListener("click", () => {
+          void this.openEntry(hero);
+        });
+      } else {
+        this.renderRecentSection(this.mainEl, hero, companions, hasRecentDesk);
+      }
     }
 
     // Category filter bar

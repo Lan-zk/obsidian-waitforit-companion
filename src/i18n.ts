@@ -99,6 +99,11 @@ const EN_MESSAGES = {
   "import.convert": "Convert to Markdown book",
   "import.done": "Book imported",
   "import.failed": "Could not import {name}. Check the file format and bookshelf folder.",
+  "import.invalidEncoding": "Could not read \"{name}\" because it appears to be binary or uses an unsupported text encoding.",
+  "import.duplicateTitle": "Book already exists",
+  "import.duplicateDesc": "\"{title}\" is already imported at {path}.",
+  "import.openExisting": "Open existing",
+  "import.importCopy": "Import copy anyway",
   "import.shelfFailed": "Book saved, but the bookshelf update could not be saved.",
   "import.openFailed": "Could not open the imported book.",
 
@@ -584,6 +589,11 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "import.convert": "转为 Markdown 书籍",
   "import.done": "已导入书籍",
   "import.failed": "无法导入 {name}。请检查文件格式和书架目录。",
+  "import.invalidEncoding": "无法识别「{name}」的文本编码，文件可能是二进制文件或已损坏。",
+  "import.duplicateTitle": "书籍已存在",
+  "import.duplicateDesc": "「{title}」已导入到 {path}。",
+  "import.openExisting": "打开已有书籍",
+  "import.importCopy": "仍导入副本",
   "import.shelfFailed": "书籍已保存，但无法保存书架更新。",
   "import.openFailed": "无法打开导入的书籍。",
 

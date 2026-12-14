@@ -517,3 +517,29 @@ test("excerpt saves serialize creation and atomic appends, including after a fai
   assert.match(digest.body, /External edit/);
   assert.doesNotMatch(digest.body, /Failed/);
 });
+
+test("formatReaderCounter keeps consistent whole-book page counts across single-chunk and multi-chunk layouts", async () => {
+  const { formatReaderCounter } = await loadTsWithObsidianStub("src/reader/status-bar.ts");
+  // Same 30,000-char book (1000 chars/spread -> 30 spreads, 60 pages in 2P):
+  const singleChunkMid = formatReaderCounter({
+    page: 14,
+    totalPages: 30,
+    chapterIndex: 0,
+    chapterCount: 1,
+    isSpread: true,
+    globalProgress: 14 / 29,
+  });
+  const multiChunkMid = formatReaderCounter({
+    page: 4,
+    totalPages: 10,
+    chapterIndex: 1,
+    chapterCount: 3,
+    isSpread: true,
+    globalProgress: 14 / 29,
+    charsBefore: 10_000,
+    chapterChars: 10_000,
+    totalChars: 30_000,
+  });
+  assert.equal(singleChunkMid, "29–30 / 60 · 48%");
+  assert.equal(multiChunkMid, singleChunkMid);
+});

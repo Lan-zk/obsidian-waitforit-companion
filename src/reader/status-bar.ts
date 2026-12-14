@@ -120,6 +120,53 @@ export function createReaderStatusBar(viewport: HTMLElement): ReaderStatusHandle
   };
 }
 
+export function computeWholeBookPages(params: {
+  page: number;
+  totalPages: number;
+  chapterIndex: number;
+  chapterCount: number;
+  charsBefore?: number;
+  chapterChars?: number;
+  totalChars?: number;
+}): { currentPage: number; totalPages: number } {
+  const safeTotal = Math.max(1, params.totalPages);
+  const safePage = Math.max(0, Math.min(safeTotal - 1, params.page));
+  if (
+    params.chapterCount <= 1 ||
+    typeof params.charsBefore !== "number" ||
+    typeof params.chapterChars !== "number" ||
+    typeof params.totalChars !== "number" ||
+    params.chapterChars <= 0 ||
+    params.totalChars <= 0
+  ) {
+    return { currentPage: safePage, totalPages: safeTotal };
+  }
+  const charsPerPage = params.chapterChars / safeTotal;
+  const pagesBefore = Math.round(params.charsBefore / Math.max(1, charsPerPage));
+  const wholeTotal = Math.max(safeTotal, Math.round(params.totalChars / Math.max(1, charsPerPage)));
+  const wholePage = Math.max(0, Math.min(wholeTotal - 1, pagesBefore + safePage));
+  return { currentPage: wholePage, totalPages: wholeTotal };
+}
+
+export function formatReaderCounter(params: {
+  page: number;
+  totalPages: number;
+  chapterIndex: number;
+  chapterCount: number;
+  isSpread: boolean;
+  globalProgress: number;
+  charsBefore?: number;
+  chapterChars?: number;
+  totalChars?: number;
+}): string {
+  const pct = Math.max(0, Math.min(100, Math.round(params.globalProgress * 100)));
+  const whole = computeWholeBookPages(params);
+  const pageSpan = params.isSpread
+    ? `${whole.currentPage * 2 + 1}–${whole.currentPage * 2 + 2} / ${whole.totalPages * 2}`
+    : `${whole.currentPage + 1} / ${whole.totalPages}`;
+  return `${pageSpan} · ${pct}%`;
+}
+
 export function updateReaderStatusBar(
   handles: ReaderStatusHandles,
   params: {
@@ -134,6 +181,9 @@ export function updateReaderStatusBar(
     sectionTitle: string;
     remainingLabel?: string | null;
     tocHidden?: boolean;
+    charsBefore?: number;
+    chapterChars?: number;
+    totalChars?: number;
   }
 ): void {
   const {
@@ -179,11 +229,18 @@ export function updateReaderStatusBar(
     handles.scrubberEl.setAttribute("aria-valuenow", String(pct));
     handles.scrubberEl.setCssProps({ "--wf-scrub-pct": `${pct}%` });
   }
-  const pageSpan = isSpread
-    ? `${page * 2 + 1}–${page * 2 + 2} / ${totalPages * 2}`
-    : `${page + 1} / ${totalPages}`;
   handles.statusCounter.setText(
-    chapterCount > 1 ? `${chapterIndex + 1}/${chapterCount} · ${pageSpan} · ${pct}%` : `${pageSpan} · ${pct}%`
+    formatReaderCounter({
+      page,
+      totalPages,
+      chapterIndex,
+      chapterCount,
+      isSpread,
+      globalProgress,
+      charsBefore: params.charsBefore,
+      chapterChars: params.chapterChars,
+      totalChars: params.totalChars,
+    })
   );
   handles.statusMetaEl.setText(sectionTitle);
   handles.remainingEl.setText(remainingLabel ?? "");

@@ -138,6 +138,10 @@ test("adaptiveChapterTargets tightens blocks for slow layout rates and mobile", 
   assert.equal(slowDesktop.pack, 20_000);
   assert.equal(slowDesktop.split, 40_000);
   assert.equal(slowDesktop.chunk, 15_000);
+  const fastDesktop = adaptiveChapterTargets(0.00001, false);
+  assert.deepEqual(fastDesktop, adaptiveChapterTargets(0, false));
+  const fastMobile = adaptiveChapterTargets(0.00001, true);
+  assert.deepEqual(fastMobile, adaptiveChapterTargets(0, true));
 });
 
 test("extractFrontmatter reports exact stripped line count", async () => {

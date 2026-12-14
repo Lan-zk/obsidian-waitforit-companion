@@ -15,8 +15,8 @@ async function bundle(source, format = "esm") {
 
 const entry = `
   export { ZipReader } from "./src/import/zip-reader.ts";
-  export { convertText, decodeText } from "./src/import/text.ts";
-  export { cleanBookTitle, ensureFolder, uniqueBookPaths, uniquePath } from "./src/import/paths.ts";
+  export { convertText, decodeText, InvalidTextEncodingError } from "./src/import/text.ts";
+  export { cleanBookTitle, ensureFolder, findExistingImportedBook, uniqueBookPaths, uniquePath } from "./src/import/paths.ts";
   export { promotePlainTextFootnotes } from "./src/import/markdown.ts";
   export { importIntoVault } from "./src/import/vault-import.ts";
   export { parseFootnoteMeta } from "./src/reader/footnotes.ts";
@@ -282,4 +282,83 @@ test("EPUB and FB2 convert through native XML and write offline Markdown and ima
       await assert.rejects(convert(Buffer.from("<FictionBook>"), "Bad.fb2"), /Invalid book XML/);
     });
   }, { webgl: false });
+});
+
+test("decodeText rejects binary files, NUL bytes, and unreadable mojibake bytes", () => {
+  const badInputs = [
+    Buffer.from([]),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), // PNG
+    Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]), // ZIP
+    Buffer.from("%PDF-1.7\n%binary"), // PDF
+    Buffer.from("Hello\u0000World"), // NUL byte
+    Buffer.from([0x41, 0x81, 0x20, 0x8d, 0x20, 0x42]), // Undefined CP1252 bytes (invalid GB18030)
+    Buffer.from([0x01, 0x02, 0x03, 0x04, 0x41, 0x42, 0x43]), // Control bytes
+    Buffer.from(Array.from({ length: 64 }, (_, i) => [0xa3, 0x3b, 0xff, 0x41, 0xfe, 0x20][i % 6])), // High-byte binary noise
+  ];
+  for (const buf of badInputs) {
+    assert.throws(() => api.decodeText(buf), api.InvalidTextEncodingError);
+  }
+});
+
+test("duplicate import detection avoids silent (2) copies unless copy is chosen", async () => {
+  const createMockVault = (initialFiles = [], initialFolders = []) => {
+    const files = new Map(initialFiles.map((p) => [p, "existing content"]));
+    const folders = new Set(["", ...initialFolders]);
+    const list = async (dir) => {
+      const prefix = dir ? `${dir}/` : "";
+      const out = { files: [], folders: [] };
+      for (const f of files.keys()) {
+        if (!f.startsWith(prefix)) continue;
+        const rest = f.slice(prefix.length);
+        if (!rest.includes("/")) out.files.push(f);
+      }
+      for (const d of folders) {
+        if (!d || !d.startsWith(prefix)) continue;
+        const rest = d.slice(prefix.length);
+        if (rest && !rest.includes("/")) out.folders.push(d);
+      }
+      return out;
+    };
+    return {
+      files,
+      vault: {
+        adapter: { list },
+        createFolder: async (p) => { folders.add(p); return { path: p }; },
+        createBinary: async (p) => { files.set(p, "<bin>"); return { path: p }; },
+        create: async (p, content) => { files.set(p, content); return { path: p, extension: "md" }; },
+        delete: async () => {},
+        getAbstractFileByPath: (p) => (files.has(p) ? { path: p, extension: "md" } : null),
+      },
+    };
+  };
+
+  for (const org of ["book-folder", "flat"]) {
+    const existingNote = org === "flat" ? "Books/Novel.md" : "Books/Novel/Novel.md";
+    const existingFolders = org === "flat" ? ["Books"] : ["Books", "Books/Novel"];
+    const { vault, files } = createMockVault([existingNote], existingFolders);
+    const txt = Buffer.from("Chapter 1\n\nFirst paragraph of the novel.");
+
+    const cancelled = await api.importIntoVault(vault, "Books", "Novel.txt", txt.buffer.slice(txt.byteOffset, txt.byteOffset + txt.byteLength), {
+      organization: org,
+      onDuplicate: async () => "cancel",
+    });
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(files.size, 1);
+
+    const opened = await api.importIntoVault(vault, "Books", "Novel.txt", txt.buffer.slice(txt.byteOffset, txt.byteOffset + txt.byteLength), {
+      organization: org,
+      onDuplicate: async () => "open",
+    });
+    assert.equal(opened.status, "existing");
+    assert.equal(opened.file.path, existingNote);
+    assert.equal(files.size, 1);
+
+    const copied = await api.importIntoVault(vault, "Books", "Novel.txt", txt.buffer.slice(txt.byteOffset, txt.byteOffset + txt.byteLength), {
+      organization: org,
+      onDuplicate: async () => "copy",
+    });
+    assert.equal(copied.status, "imported");
+    assert.match(copied.file.path, /\(2\)/);
+    assert.equal(files.size, 2);
+  }
 });

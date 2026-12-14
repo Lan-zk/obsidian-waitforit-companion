@@ -448,7 +448,7 @@ body.wf-scroll-fade:is(.e-ink, .wf-no-veil) .workspace-leaf-content[data-type="m
 /* T-15 Reader Aa Quick Appearance Popover */
 .wf-reader-aa-pop {
   position: absolute;
-  right: max(1rem, calc((100% - var(--wf-stage-width, 100%)) / 2));
+  right: var(--wf-aa-right, 1rem);
   bottom: calc(var(--wf-book-status-height, 36px) + env(safe-area-inset-bottom, 0px) + 10px);
   z-index: 28;
   width: min(360px, calc(100% - 24px));

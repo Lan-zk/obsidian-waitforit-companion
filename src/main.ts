@@ -4,7 +4,8 @@ import { applySidebarState } from "./reader/immersive";
 import { MENTION_HOVER_SOURCE } from "./reader/backlinks";
 import { CanvasBookSource } from "./reader/canvas-source";
 import { getLanguage, MarkdownView, Modal, Notice, Platform, TFile, TFolder } from "obsidian";
-import { importIntoVault, isBookExtension } from "./import/vault-import";
+import { importIntoVault, isBookExtension, type DuplicateImportChoice } from "./import/vault-import";
+import { InvalidTextEncodingError } from "./import/text";
 import { setLanguageProvider, t } from "./i18n";
 import { MeadowEngine } from "./meadow/engine";
 import { createLpFootnoteExtension } from "./editor/lp-footnotes";
@@ -550,6 +551,29 @@ export default class WaitforitCompanionPlugin extends WorkspaceChrome {
     }
   }
 
+  private promptDuplicateImport(existingPath: string, title: string): Promise<DuplicateImportChoice> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (choice: DuplicateImportChoice) => {
+        if (settled) return;
+        settled = true;
+        resolve(choice);
+      };
+      const modal = new Modal(this.app);
+      modal.setTitle(t("import.duplicateTitle"));
+      modal.contentEl.createEl("p", { text: t("import.duplicateDesc", { title, path: existingPath }) });
+      const buttons = modal.contentEl.createDiv({ cls: "modal-button-container" });
+      const openBtn = buttons.createEl("button", { cls: "mod-cta", text: t("import.openExisting"), attr: { type: "button" } });
+      const copyBtn = buttons.createEl("button", { text: t("import.importCopy"), attr: { type: "button" } });
+      const cancelBtn = buttons.createEl("button", { text: t("common.cancel"), attr: { type: "button" } });
+      openBtn.addEventListener("click", () => (done("open"), modal.close()));
+      copyBtn.addEventListener("click", () => (done("copy"), modal.close()));
+      cancelBtn.addEventListener("click", () => (done("cancel"), modal.close()));
+      modal.onClose = () => done("cancel");
+      modal.open();
+    });
+  }
+
   importBook(name: string, read: () => Promise<ArrayBuffer>): Promise<void> {
     // Serialize imports so both entry points reserve and write paths in the same order.
     const job = this.bookImportQueue.then(async () => {
@@ -560,14 +584,22 @@ export default class WaitforitCompanionPlugin extends WorkspaceChrome {
           this.settings.importFolder,
           name,
           await read(),
-          { organization: this.settings.importOrganization }
+          {
+            organization: this.settings.importOrganization,
+            onDuplicate: (existingPath, title) => this.promptDuplicateImport(existingPath, title),
+          }
         );
-      } catch {
-        new Notice(t("import.failed", { name }));
+      } catch (err) {
+        new Notice(err instanceof InvalidTextEncodingError ? t("import.invalidEncoding", { name }) : t("import.failed", { name }));
         return;
       }
 
+      if (imported.status === "cancelled") return;
       const { file, title } = imported;
+      if (imported.status === "existing") {
+        void this.openBookReader(file).catch(() => new Notice(t("import.openFailed")));
+        return;
+      }
       try {
         await this.addBookToShelf(`file:${file.path}`, title);
       } catch {
@@ -650,10 +682,28 @@ export default class WaitforitCompanionPlugin extends WorkspaceChrome {
     }
 
     const source = this.createBookSource(bookId);
-    if (!source) return false;
-    if (source instanceof VirtualBookSource && (await source.resolveFiles()).length === 0) {
+    if (!source) {
       if (!opts?.silent) new Notice(t("book.emptyVirtualNotice"));
       return false;
+    }
+    if (source instanceof VirtualBookSource) {
+      const files = await source.resolveFiles();
+      let hasContent = false;
+      for (const f of files) {
+        const raw = await this.app.vault.cachedRead(f);
+        if (raw.replace(/^---[\s\S]*?\r?\n---(?:\r?\n|$)/, "").trim()) {
+          hasContent = true;
+          break;
+        }
+      }
+      if (!hasContent) {
+        if (this.getBookRecord(bookId)?.shelf?.onDesk) {
+          await this.updateBookShelfMeta(bookId, { onDesk: false });
+          this.refreshBookshelfViews();
+        }
+        if (!opts?.silent) new Notice(t("book.emptyVirtualNotice"));
+        return false;
+      }
     }
     const currentLeaf = this.app.workspace.getLeaf(false);
     const leaf = currentLeaf.getViewState().pinned ? this.app.workspace.getLeaf("tab") : currentLeaf;

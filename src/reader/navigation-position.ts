@@ -9,6 +9,7 @@ import { findRangeInContent, highlightSearchRange } from "./search";
 import type { TocPreviewData } from "./toc-rail";
 import { extractSectionExcerpt } from "./toc-ui";
 
+import { computeWholeBookPages } from "./status-bar";
 import { type HeadingPageEntry, type PendingHeadingTarget, type PendingSearchTarget, type HistoryEntry, normalizeHeading, firstClientRect } from "./navigation-core";
 export interface NavigationHost {
   app: App;
@@ -299,6 +300,17 @@ export class NavigationPosition {
     const split = this.host.getSplit();
     const chIdx = this.host.getChapterIndex();
     const globalRatio = this.globalProgress(ratio);
+    const wholeTotalPages = split
+      ? computeWholeBookPages({
+          page: this.host.getPage(),
+          totalPages,
+          chapterIndex: chIdx,
+          chapterCount: split.chapters.length,
+          charsBefore: split.charsBefore[chIdx],
+          chapterChars: split.chars[chIdx],
+          totalChars: split.totalChars,
+        }).totalPages
+      : totalPages;
     this.host.plugin.saveReadingPosition(
       source.id,
       {
@@ -312,7 +324,7 @@ export class NavigationPosition {
         title: source.title,
         stats: {
           lastProgressRatio: Math.max(0, Math.min(1, globalRatio)),
-          totalPages,
+          totalPages: wholeTotalPages,
           totalChars: split?.totalChars,
         },
       }

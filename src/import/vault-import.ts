@@ -5,6 +5,7 @@ import { bookMarkdown } from "./markdown";
 import {
   cleanBookTitle,
   ensureFolder,
+  findExistingImportedBook,
   uniqueBookPaths,
   type ImportOrganization,
 } from "./paths";
@@ -14,13 +15,23 @@ export function isBookExtension(ext: string): ext is "epub" | "txt" | "fb2" {
   return ext === "epub" || ext === "txt" || ext === "fb2";
 }
 
+export type DuplicateImportChoice = "open" | "copy" | "cancel";
+
+export type ImportIntoVaultResult =
+  | { status: "imported"; file: TFile; title: string }
+  | { status: "existing"; file: TFile; title: string }
+  | { status: "cancelled"; existingPath: string; title: string };
+
 export async function importIntoVault(
   vault: Vault,
   folder: string,
   name: string,
   buffer: ArrayBuffer,
-  options?: { organization?: ImportOrganization },
-): Promise<{ file: TFile; title: string }> {
+  options?: {
+    organization?: ImportOrganization;
+    onDuplicate?: (existingPath: string, title: string) => Promise<DuplicateImportChoice>;
+  }
+): Promise<ImportIntoVaultResult> {
   const dot = name.lastIndexOf(".");
   const ext = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
   if (!isBookExtension(ext) || buffer.byteLength > 128 * 1024 * 1024) {
@@ -41,10 +52,33 @@ export async function importIntoVault(
   };
   const organization: ImportOrganization = options?.organization ?? "book-folder";
   const destination = await ensureFolder(folder, list, (path) => vault.createFolder(path));
+  const bookTitle = book.title || fallbackTitle;
+  if (options?.onDuplicate) {
+    const existingPath = await findExistingImportedBook(
+      destination,
+      bookTitle,
+      book.author ?? "",
+      organization,
+      list
+    );
+    if (existingPath) {
+      const choice = await options.onDuplicate(existingPath, bookTitle);
+      if (choice === "cancel") {
+        return { status: "cancelled", existingPath, title: bookTitle };
+      }
+      if (choice === "open") {
+        const existingFile = vault.getAbstractFileByPath(existingPath);
+        if (existingFile && "extension" in existingFile) {
+          return { status: "existing", file: existingFile as TFile, title: bookTitle };
+        }
+        return { status: "cancelled", existingPath, title: bookTitle };
+      }
+    }
+  }
   const created: TAbstractFile[] = [];
   const paths = await uniqueBookPaths(
     destination,
-    book.title || fallbackTitle,
+    bookTitle,
     book.author ?? "",
     organization,
     list,
@@ -77,7 +111,7 @@ export async function importIntoVault(
       }
     }
     const file = await vault.create(paths.note, bookMarkdown(rewrittenBook, paths.assets));
-    return { file, title: rewrittenBook.title };
+    return { status: "imported", file, title: rewrittenBook.title };
   } catch (error) {
     // Remove only this import's files, leaving a directory if another writer used it.
     for (const file of created.reverse()) {

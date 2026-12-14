@@ -153,6 +153,7 @@ export class ShelfPickerModal extends Modal {
       const all = this.app.vault.getAllLoadedFiles();
       for (const item of all) {
         if (item instanceof TFolder && item.path) {
+          if (!item.children.some((c) => c instanceof TFile && c.extension === "md")) continue;
           out.push({
             bookId: toBookId(item.path, "folder"),
             title: item.name,
